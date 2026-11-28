@@ -10,3 +10,5 @@ vite.config.ts.*
 secrets.*
 attached_assets
 generated-icon.png
+test-results
+playwright-report
