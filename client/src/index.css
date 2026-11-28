@@ -39,3 +39,143 @@
     @apply font-sans antialiased bg-background text-foreground;
   }
 }
+
+/* ── Looks ─────────────────────────────────────────────
+   One layout, two skins. The active look is set on <html data-look="…">
+   by client/src/lib/look.ts (and by a tiny inline script in index.html
+   before first paint). */
+@layer base {
+  :root,
+  [data-look="houdin"] {
+    --lk-bg: #09080b;
+    --lk-fg: #f4f1ea;
+    --lk-fg-soft: #cfcbd6;
+    --lk-muted: #8d8a93;
+    --lk-surface: #17151c;
+    --lk-drawer: #121016;
+    --lk-row-active: #1f1c27;
+    --lk-line: #2a2733;
+    --lk-line-strong: #3a3644;
+    --lk-accent: #7b4be0;
+    --lk-accent-fg: #ffffff;
+    --lk-accent-text: #9b74f2;
+    --lk-accent-soft: #b496ff;
+    --lk-danger: #ff8a7a;
+    --lk-overlay: rgba(0, 0, 0, 0.6);
+    --lk-font-ui: "Plus Jakarta Sans", system-ui, sans-serif;
+    --lk-font-display: "Instrument Serif", Georgia, serif;
+    color-scheme: dark;
+  }
+
+  [data-look="miracal"] {
+    --lk-bg: #ffffff;
+    --lk-fg: #0d0d0d;
+    --lk-fg-soft: #0d0d0d;
+    --lk-muted: #6b6b6b;
+    --lk-surface: #f2f2f2;
+    --lk-drawer: #ffffff;
+    --lk-row-active: #f2f2f2;
+    --lk-line: #e5e5e5;
+    --lk-line-strong: #d4d4d4;
+    --lk-accent: #0d0d0d;
+    --lk-accent-fg: #ffffff;
+    --lk-accent-text: #0d0d0d;
+    --lk-accent-soft: #0d0d0d;
+    --lk-danger: #c2261b;
+    --lk-overlay: rgba(0, 0, 0, 0.32);
+    --lk-font-ui: "Inter", system-ui, sans-serif;
+    --lk-font-display: "Inter", system-ui, sans-serif;
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    background-color: var(--lk-bg);
+  }
+}
+
+@layer utilities {
+  .font-ui {
+    font-family: var(--lk-font-ui);
+  }
+  .font-display {
+    font-family: var(--lk-font-display);
+  }
+
+  /* "Thinking" / "Reading your mind…" text sweep */
+  .shimmer-text {
+    background-image: linear-gradient(
+      90deg,
+      var(--shimmer-dim, var(--lk-muted)) 0%,
+      var(--shimmer-dim, var(--lk-muted)) 35%,
+      var(--shimmer-bright, var(--lk-fg)) 50%,
+      var(--shimmer-dim, var(--lk-muted)) 65%,
+      var(--shimmer-dim, var(--lk-muted)) 100%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer-sweep 2.2s linear infinite;
+  }
+
+  .stage-pulse {
+    animation: stage-pulse 2.8s ease-in-out infinite;
+  }
+
+  .orb-pulse {
+    animation: orb-pulse 2.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer-text,
+    .stage-pulse,
+    .orb-pulse {
+      animation: none;
+    }
+  }
+}
+
+@keyframes shimmer-sweep {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -125% 0;
+  }
+}
+
+@keyframes stage-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes orb-pulse {
+  0%,
+  100% {
+    transform: scale(0.96);
+    box-shadow:
+      0 0 0 10px rgba(123, 75, 224, 0.1),
+      0 0 0 22px rgba(123, 75, 224, 0.05),
+      0 0 50px rgba(155, 116, 242, 0.45);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow:
+      0 0 0 14px rgba(123, 75, 224, 0.14),
+      0 0 0 30px rgba(123, 75, 224, 0.07),
+      0 0 80px rgba(155, 116, 242, 0.65);
+  }
+}
+
+/* The shared Switch thumb uses the app-wide dark background token; keep it white in both looks. */
+[data-look] [role="switch"] > span {
+  background-color: #ffffff;
+}
