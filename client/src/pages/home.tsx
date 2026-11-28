@@ -1,14 +1,27 @@
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { sendMessage } from "@/lib/openai";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Send, User, Menu, Plus, MessageSquare, Trash2, BookLock } from "lucide-react";
-import houdiniIcon from "@/assets/houdini_icon.jpg";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import {
+  ArrowUp,
+  BookLock,
+  Check,
+  ChevronDown,
+  Copy,
+  Plus,
+  RotateCcw,
+  Search,
+  Square,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
+import { cn } from "@/lib/utils";
+import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook } from "@/lib/look";
+import { diffPromptEdit, isSecretLocked, maskPrompt, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
   id: number;
@@ -24,21 +37,29 @@ interface ChatSession {
   updatedAt: string;
 }
 
-const formatChatTitle = (text: string) => {
-  const question = text
-    .replace(/^Master Houdini,\s*read my mind\.{3}\s*/i, "")
-    .trim();
-  const title = question || text.trim();
+const LONG_PRESS_MS = 2000;
 
-  return title.slice(0, 30) + (title.length > 30 ? "..." : "");
+const formatChatTitle = (text: string) => {
+  const title = stripMaskPhrase(text) || text.trim();
+  return title.slice(0, 40) + (title.length > 40 ? "..." : "");
 };
 
 const getSessionDisplayTitle = (session: ChatSession) => {
   const firstUserMessage = session.messages?.find(message => message.role === "user");
-  return firstUserMessage
-    ? formatChatTitle(firstUserMessage.content)
-    : session.title;
+  return firstUserMessage ? formatChatTitle(firstUserMessage.content) : session.title;
 };
+
+function dayGroup(dateString: string): "Today" | "Yesterday" | "Earlier" {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "Earlier";
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfYesterday = new Date(startOfToday);
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+  if (date >= startOfToday) return "Today";
+  if (date >= startOfYesterday) return "Yesterday";
+  return "Earlier";
+}
 
 function TypeWriter({ text, onComplete }: { text: string; onComplete?: () => void }) {
   const [displayedText, setDisplayedText] = useState("");
@@ -64,173 +85,253 @@ function TypeWriter({ text, onComplete }: { text: string; onComplete?: () => voi
   return <>{displayedText}</>;
 }
 
+/* ── Brand marks ───────────────────────────────────── */
+
+function MiracalGlyph({ size = 44 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 44 44" fill="none" aria-hidden="true">
+      <circle cx="22" cy="22" r="19" stroke="currentColor" strokeWidth="3" />
+      <circle cx="22" cy="27" r="7" fill="currentColor" />
+    </svg>
+  );
+}
+
+function HoudinWordmark({ className }: { className?: string }) {
+  return (
+    <span className={cn("font-display", className)}>
+      Houdin<span className="text-lk-accent-text">.</span>ai
+    </span>
+  );
+}
+
+/* ── Long-press (hidden look switcher) ─────────────── */
+
+function useLongPress(onLongPress: () => void, ms = LONG_PRESS_MS) {
+  const timer = useRef<number | null>(null);
+
+  const clear = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  };
+
+  useEffect(() => clear, []);
+
+  return {
+    onPointerDown: () => {
+      clear();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        if (navigator.vibrate) navigator.vibrate(15);
+        onLongPress();
+      }, ms);
+    },
+    onPointerUp: clear,
+    onPointerLeave: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  };
+}
+
+/* ── Look switcher sheet ───────────────────────────── */
+
+function LookCard({
+  look,
+  selected,
+  onSelect,
+}: {
+  look: Look;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={cn(
+        "flex-1 flex flex-col gap-2.5 p-2.5 rounded-[20px] border-2 text-left transition-colors",
+        selected ? "border-lk-accent-text" : "border-lk-line",
+      )}
+    >
+      {look === "miracal" ? (
+        <div className="h-[120px] rounded-xl bg-white border border-[#E5E5E5] flex flex-col items-center justify-center gap-2 p-2.5 text-[#0D0D0D]">
+          <MiracalGlyph size={20} />
+          <div className="w-[70px] h-1.5 rounded-full bg-[#0D0D0D]" />
+          <div className="w-full h-[18px] rounded-full bg-[#F2F2F2]" />
+        </div>
+      ) : (
+        <div
+          className="h-[120px] rounded-xl flex flex-col items-center justify-center gap-2 p-2.5"
+          style={{ backgroundImage: "radial-gradient(circle at 50% 30%, #3A2370 0%, #09080B 70%)" }}
+        >
+          <span className="font-['Instrument_Serif'] text-lg text-[#F4F1EA]">
+            Houdin<span className="text-[#A07BFF]">.</span>ai
+          </span>
+          <div className="w-full h-[18px] rounded-full bg-[#1C1923] border border-[#2A2733]" />
+        </div>
+      )}
+      <div className="flex items-center justify-between px-1">
+        <span className="text-[17px] font-semibold">{LOOKS[look].label}</span>
+        <span
+          className={cn(
+            "w-[22px] h-[22px] rounded-full flex items-center justify-center",
+            selected ? "bg-lk-accent text-lk-accent-fg" : "border-2 border-lk-line-strong",
+          )}
+        >
+          {selected && <Check className="w-3 h-3" strokeWidth={3.5} />}
+        </span>
+      </div>
+    </button>
+  );
+}
+
+/* ── Page ──────────────────────────────────────────── */
+
 export default function Home() {
   const [, setLocation] = useLocation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const cursorPositionRef = useRef<number | null>(null);
 
+  const [look, setLook] = useLook();
+  const [hideHistory, setHideHistory] = useHideHistory();
+  const [clearedBefore, setClearedBefore] = useClearedBefore();
+
   const [actualPrompt, setActualPrompt] = useState("");
-  const [displayPrompt, setDisplayPrompt] = useState("");
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
-  const [isUnlocked, setIsUnlocked] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [lookSheetOpen, setLookSheetOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [typingMessageId, setTypingMessageId] = useState<number | null>(null);
   const [pendingUserMessage, setPendingUserMessage] = useState<Message | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  const displayPrompt = useMemo(() => maskPrompt(actualPrompt), [actualPrompt]);
+  const isUnlocked = isSecretLocked(actualPrompt);
+  const isHoudin = look === "houdin";
 
   const { toast } = useToast();
+  const longPress = useLongPress(() => setLookSheetOpen(true));
 
-  const { data: chatSessions = [], isLoading: isLoadingSessions } = useQuery<ChatSession[]>({
-    queryKey: ['/api/sessions']
+  const { data: chatSessions = [] } = useQuery<ChatSession[]>({
+    queryKey: ["/api/sessions"],
   });
+
+  // "Clear all chats" hides chats in this browser only (see useClearedBefore).
+  const visibleSessions = useMemo(
+    () => chatSessions.filter(s => s.id > clearedBefore),
+    [chatSessions, clearedBefore],
+  );
 
   const currentSession = chatSessions.find(s => s.id === currentSessionId);
   const savedMessages = currentSession?.messages || [];
   const messages = pendingUserMessage ? [...savedMessages, pendingUserMessage] : savedMessages;
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
   useEffect(() => {
     if (messages.length === 0) return;
-    scrollToBottom();
-  }, [messages]);
-
-  const transformText = (text: string): string => {
-    if (!text.startsWith('.')) return text;
-    if (text === '.') return 'M';
-
-    let result = 'M';
-    const transformUpTo = "Master Houdini, read my mind...";
-
-    let periodPositions = [];
-    for (let i = 1; i < text.length; i++) {
-      if (text[i] === '.') {
-        periodPositions.push(i);
-      }
-    }
-
-    const closingPeriodIndex = periodPositions[0] ?? -1;
-
-    for (let i = 1; i < text.length; i++) {
-      if (closingPeriodIndex !== -1 && i > closingPeriodIndex) {
-        result += text[i];
-      } else {
-        result += transformUpTo[i] || text[i];
-      }
-    }
-
-    return result;
-  };
-
-  const { mutate: createSession } = useMutation({
-    mutationFn: async (title: string) => {
-      const res = await apiRequest('POST', '/api/sessions', { title });
-      return res.json();
-    },
-    onSuccess: (session: ChatSession) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/sessions'] });
-      setCurrentSessionId(session.id);
-      setSidebarOpen(false);
-    }
-  });
-
-  const { mutate: updateSession } = useMutation({
-    mutationFn: async ({ id, messages, title }: { id: number; messages: Message[]; title?: string }) => {
-      const res = await apiRequest('PUT', `/api/sessions/${id}`, { messages, title });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/sessions'] });
-    }
-  });
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, typingMessageId]);
 
   const { mutate: deleteSession } = useMutation({
     mutationFn: async (id: number) => {
-      await apiRequest('DELETE', `/api/sessions/${id}`);
+      await apiRequest("DELETE", `/api/sessions/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/sessions'] });
-    }
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+    },
   });
 
-  const createNewChat = () => {
-    createSession("New Chat");
+  /** One tap between volunteers: empty screen, empty composer. The chat is saved on first send. */
+  const startNewChat = () => {
+    setCurrentSessionId(null);
+    setPendingUserMessage(null);
+    setTypingMessageId(null);
+    setActualPrompt("");
+    setDrawerOpen(false);
   };
 
   const deleteChat = (sessionId: number) => {
     deleteSession(sessionId);
-    if (currentSessionId === sessionId) {
-      const remaining = chatSessions.filter(s => s.id !== sessionId);
-      setCurrentSessionId(remaining.length > 0 ? remaining[0].id : null);
-    }
+    if (currentSessionId === sessionId) setCurrentSessionId(null);
+  };
+
+  const clearAllChats = () => {
+    const newestId = chatSessions.reduce((max, s) => Math.max(max, s.id), 0);
+    setClearedBefore(newestId);
+    startNewChat();
+    setLookSheetOpen(false);
   };
 
   const { mutate: submitPrompt, isPending } = useMutation({
     mutationFn: async ({ userMsg, actualText, displayText }: { userMsg: Message; actualText: string; displayText: string }) => {
       const chatResponse = await sendMessage(actualText);
-      
+
       const assistantMessageId = Date.now() + 1;
       const assistantMessage: Message = {
         id: assistantMessageId,
         role: "assistant",
-        content: chatResponse.response
+        content: chatResponse.response,
       };
       const userMessage = userMsg;
 
       if (currentSessionId === null) {
         const title = formatChatTitle(displayText);
-        const res = await apiRequest('POST', '/api/sessions', { 
-          title, 
-          messages: [userMessage, assistantMessage] 
+        const res = await apiRequest("POST", "/api/sessions", {
+          title,
+          messages: [userMessage, assistantMessage],
         });
         const session = await res.json();
         return { session, isNew: true, assistantMessageId };
       } else {
         const currentMessages = currentSession?.messages || [];
         const updatedMessages = [...currentMessages, userMessage, assistantMessage];
-        const title = currentMessages.length === 0 
-          ? formatChatTitle(displayText)
-          : undefined;
-        await apiRequest('PUT', `/api/sessions/${currentSessionId}`, { 
+        const title = currentMessages.length === 0 ? formatChatTitle(displayText) : undefined;
+        await apiRequest("PUT", `/api/sessions/${currentSessionId}`, {
           messages: updatedMessages,
-          title
+          title,
         });
         return { isNew: false, assistantMessageId };
       }
     },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/sessions'] });
+    onSuccess: result => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       if (result.isNew && result.session) {
         setCurrentSessionId(result.session.id);
       }
       setPendingUserMessage(null);
       setTypingMessageId(result.assistantMessageId);
       setActualPrompt("");
-      setDisplayPrompt("");
     },
-    onError: (error) => {
+    onError: error => {
       setPendingUserMessage(null);
       toast({
         variant: "destructive",
         title: "Error",
-        description: error instanceof Error ? error.message : "Something went wrong"
+        description: error instanceof Error ? error.message : "Something went wrong",
       });
-    }
+    },
   });
 
   const handleSubmit = () => {
     if (!actualPrompt.trim() || isPending) return;
-    
+
     const userMessage: Message = {
       id: Date.now(),
       role: "user",
-      content: displayPrompt
+      content: displayPrompt,
     };
     setPendingUserMessage(userMessage);
     submitPrompt({ userMsg: userMessage, actualText: actualPrompt, displayText: displayPrompt });
   };
+
+  /* ── Trick input ───────────────────────────────────
+     The textarea shows the masked prompt; the real prompt lives in state.
+     Every edit is applied to the real prompt and the textarea re-renders
+     from it. Desktop keys are handled on keydown; everything else (Android
+     and predictive keyboards, autocorrect, dictation, drag-and-drop) arrives
+     as an input event and is recovered by diffing the textarea value. */
 
   const replacePromptSelection = (start: number, end: number, insertedText: string) => {
     const nextPrompt = actualPrompt.slice(0, start) + insertedText + actualPrompt.slice(end);
@@ -239,6 +340,10 @@ export default function Home() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Keys pressed while an IME/predictive composition is active are reported
+    // through input events instead.
+    if (e.nativeEvent.isComposing) return;
+
     const textarea = e.currentTarget;
     const selStart = textarea.selectionStart;
     const selEnd = textarea.selectionEnd;
@@ -254,7 +359,7 @@ export default function Home() {
       return;
     }
 
-    if (e.key === 'Backspace') {
+    if (e.key === "Backspace") {
       e.preventDefault();
       if (hasSelection) {
         replacePromptSelection(selStart, selEnd, "");
@@ -264,7 +369,7 @@ export default function Home() {
       return;
     }
 
-    if (e.key === 'Delete') {
+    if (e.key === "Delete") {
       e.preventDefault();
       if (hasSelection) {
         replacePromptSelection(selStart, selEnd, "");
@@ -284,11 +389,7 @@ export default function Home() {
   const handlePromptPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
     const textarea = e.currentTarget;
-    replacePromptSelection(
-      textarea.selectionStart,
-      textarea.selectionEnd,
-      e.clipboardData.getData("text")
-    );
+    replacePromptSelection(textarea.selectionStart, textarea.selectionEnd, e.clipboardData.getData("text"));
   };
 
   const handlePromptCut = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -300,223 +401,446 @@ export default function Home() {
   };
 
   const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const pastedValue = e.target.value;
-    if (displayPrompt === '' && pastedValue !== '') {
-      setActualPrompt(pastedValue);
+    const textarea = e.target;
+    const edit = diffPromptEdit(displayPrompt, textarea.value, textarea.selectionEnd);
+    if (!edit) return;
+
+    // A typed line break from a mobile keyboard's return key submits, like Enter on desktop.
+    if (edit.inserted === "\n" && edit.start === edit.end) {
+      textarea.value = displayPrompt;
+      if (actualPrompt.trim() && !isPending) handleSubmit();
+      return;
+    }
+
+    replacePromptSelection(edit.start, edit.end, edit.inserted);
+  };
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    if (cursorPositionRef.current !== null) {
+      const pos = cursorPositionRef.current;
+      textarea.setSelectionRange(pos, pos);
+      cursorPositionRef.current = null;
+    }
+
+    // Grow with the text, up to a few lines.
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+  }, [displayPrompt]);
+
+  const copyMessage = async (message: Message) => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedId(message.id);
+      window.setTimeout(() => setCopiedId(id => (id === message.id ? null : id)), 1500);
+    } catch {
+      // Clipboard can be blocked; nothing else to do.
     }
   };
 
-  useEffect(() => {
-    const transformed = transformText(actualPrompt);
-    setDisplayPrompt(transformed);
+  /* ── History drawer ─────────────────────────────── */
 
-    const periodCount = (actualPrompt.match(/\./g) || []).length;
-    setIsUnlocked(periodCount >= 2);
-  }, [actualPrompt]);
-
-  useLayoutEffect(() => {
-    if (textareaRef.current && cursorPositionRef.current !== null) {
-      const pos = cursorPositionRef.current;
-      textareaRef.current.setSelectionRange(pos, pos);
-      cursorPositionRef.current = null;
-    }
-  }, [displayPrompt]);
-
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="p-4 border-b border-zinc-800">
-        <Button 
-          onClick={createNewChat}
-          className="w-full bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700"
-        >
-          <Plus className="w-4 h-4 mr-2" />
-          New Chat
-        </Button>
-      </div>
-      <ScrollArea className="flex-1">
-        <div className="p-2 space-y-1">
-          {chatSessions.map(session => (
-            <div
-              key={session.id}
-              className={`group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors ${
-                session.id === currentSessionId 
-                  ? "bg-zinc-800 text-white" 
-                  : "text-zinc-400 hover:bg-zinc-800/50 hover:text-white"
-              }`}
-              onClick={() => {
-                setCurrentSessionId(session.id);
-                setSidebarOpen(false);
-              }}
-            >
-              <MessageSquare className="w-4 h-4 flex-shrink-0" />
-              <span className="flex-1 truncate text-sm">{getSessionDisplayTitle(session)}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deleteChat(session.id);
-                }}
-                className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-400 transition-opacity"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-          {chatSessions.length === 0 && (
-            <p className="text-zinc-600 text-sm text-center py-8">No chat history yet</p>
-          )}
-        </div>
-      </ScrollArea>
-      <div className="p-4 border-t border-zinc-800 space-y-3">
-        <button
-          onClick={() => setLocation("/instructions")}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-zinc-400 hover:bg-zinc-800/50 hover:text-white transition-colors text-sm"
-        >
-          <BookLock className="w-4 h-4 flex-shrink-0" />
-          <span>How it works</span>
-        </button>
-        <p className="text-zinc-600 text-xs text-center">by mvrxlabs</p>
-      </div>
-    </div>
+  const filteredSessions = visibleSessions.filter(session =>
+    getSessionDisplayTitle(session).toLowerCase().includes(search.trim().toLowerCase()),
   );
 
-  return (
-    <div className="h-dvh w-full overflow-hidden bg-zinc-950 text-white flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex h-full min-h-0 w-64 bg-zinc-900 border-r border-zinc-800 flex-col">
-        <SidebarContent />
-      </aside>
+  const groupedSessions = (["Today", "Yesterday", "Earlier"] as const)
+    .map(label => ({
+      label,
+      sessions: filteredSessions.filter(s => dayGroup(s.updatedAt || s.createdAt) === label),
+    }))
+    .filter(group => group.sessions.length > 0);
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-h-0 min-w-0">
-        {/* Top Bar */}
-        <header className="shrink-0 z-10 bg-zinc-900 border-b border-zinc-800 px-4 py-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {/* Mobile Menu Button */}
-              <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="md:hidden">
-                    <Menu className="w-5 h-5" />
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="left" className="w-72 p-0 bg-zinc-900 border-zinc-800">
-                  <SidebarContent />
-                </SheetContent>
-              </Sheet>
+  const drawer = (
+    <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+      <SheetContent
+        side="left"
+        className="w-[318px] max-w-[85vw] sm:max-w-[318px] p-0 bg-lk-drawer text-lk-fg border-r border-lk-line font-ui flex flex-col gap-0 [&>button:last-child]:hidden"
+        style={{ paddingTop: "max(env(safe-area-inset-top), 16px)" }}
+      >
+        <SheetTitle className="sr-only">Chats</SheetTitle>
+        <SheetDescription className="sr-only">Your previous chats</SheetDescription>
 
-              <div className="w-8 h-8 rounded-lg overflow-hidden">
-                <img src={houdiniIcon} alt="Houdin.ai" className="w-full h-full object-cover" />
-              </div>
-              <div className="leading-tight">
-                <h1 className="text-lg font-semibold">Houdin.ai</h1>
-                <span className="text-xs text-zinc-500 -mt-1 block">Model {isUnlocked ? "1874" : "18.74"}</span>
-              </div>
-            </div>
-          </div>
-        </header>
+        <div className="flex items-center gap-2 pl-4 pr-3 pt-2">
+          <label className="flex-1 h-11 rounded-xl bg-lk-surface flex items-center gap-2.5 px-3.5">
+            <Search className="w-[18px] h-[18px] text-lk-muted shrink-0" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search"
+              className="flex-1 min-w-0 bg-transparent text-[17px] text-lk-fg placeholder:text-lk-muted focus:outline-none"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={startNewChat}
+            aria-label="New chat"
+            className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl hover:bg-lk-surface"
+          >
+            <SquarePen className="w-[22px] h-[22px]" strokeWidth={1.75} />
+          </button>
+        </div>
 
-        {/* Chat Messages Area */}
-        <main className="flex-1 min-h-0 overflow-y-auto px-4 py-6">
-          <div className="max-w-3xl mx-auto space-y-6">
-            {messages.length === 0 && (
-              <div className="text-center py-16">
-                <div className="w-16 h-16 rounded-2xl overflow-hidden mx-auto mb-6">
-                  <img src={houdiniIcon} alt="Houdin.ai" className="w-full h-full object-cover" />
-                </div>
-                <h2 className="text-2xl font-semibold mb-2">houdin.ai</h2>
-                <p className="text-zinc-500 text-sm max-w-md mx-auto">
-                  Universe's only mind reading AI model
-                </p>
-              </div>
-            )}
-
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className={`flex gap-3 ${message.role === "user" ? "flex-row-reverse" : ""}`}
-              >
-                <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center overflow-hidden ${
-                  message.role === "user" 
-                    ? "bg-zinc-700" 
-                    : ""
-                }`}>
-                  {message.role === "user" ? (
-                    <User className="w-4 h-4 text-white" />
-                  ) : (
-                    <img src={houdiniIcon} alt="Houdin.ai" className="w-full h-full object-cover" />
+        <div className="flex-1 min-h-0 overflow-y-auto px-2 pt-4 pb-2">
+          {hideHistory ? (
+            <p className="text-lk-muted text-[15px] text-center py-10 px-6">Chat history is hidden.</p>
+          ) : groupedSessions.length === 0 ? (
+            <p className="text-lk-muted text-[15px] text-center py-10 px-6">
+              {search ? "No chats match." : "No chats yet."}
+            </p>
+          ) : (
+            groupedSessions.map(group => (
+              <div key={group.label} className="pb-3">
+                <div
+                  className={cn(
+                    "px-3 pt-2 pb-1.5",
+                    isHoudin
+                      ? "text-xs font-semibold uppercase tracking-[0.2em] text-lk-accent-text"
+                      : "text-sm font-semibold text-lk-muted",
                   )}
+                >
+                  {group.label}
                 </div>
-                <div className={`max-w-[80%] md:max-w-[70%] rounded-2xl px-4 py-3 ${
-                  message.role === "user"
-                    ? "bg-zinc-800 text-white"
-                    : "bg-zinc-900 border border-zinc-800 text-zinc-100"
-                }`}>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                    {message.role === "assistant" && message.id === typingMessageId ? (
-                      <TypeWriter 
-                        text={message.content} 
-                        onComplete={() => setTypingMessageId(null)} 
-                      />
+                {group.sessions.map(session => (
+                  <div
+                    key={session.id}
+                    className={cn(
+                      "group flex items-center rounded-xl",
+                      session.id === currentSessionId ? "bg-lk-row-active" : "hover:bg-lk-surface",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentSessionId(session.id);
+                        setTypingMessageId(null);
+                        setDrawerOpen(false);
+                      }}
+                      className={cn(
+                        "flex-1 min-w-0 h-12 px-3 text-left text-[17px] truncate",
+                        session.id === currentSessionId && "font-medium",
+                      )}
+                    >
+                      {getSessionDisplayTitle(session)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteChat(session.id)}
+                      aria-label="Delete chat"
+                      className="hidden md:flex w-11 h-11 shrink-0 items-center justify-center text-lk-muted opacity-0 group-hover:opacity-100 hover:text-lk-danger transition-opacity"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div
+          className="border-t border-lk-line px-3 pt-2"
+          style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}
+        >
+          <button
+            type="button"
+            onClick={() => setLocation("/instructions")}
+            className="w-full h-11 flex items-center gap-2.5 px-3 rounded-xl text-lk-muted hover:bg-lk-surface hover:text-lk-fg text-[15px]"
+          >
+            <BookLock className="w-4 h-4 shrink-0" />
+            How it works
+          </button>
+          {isHoudin && <p className="text-lk-muted text-xs text-center pt-1">by mvrxlabs</p>}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+
+  /* ── Look switcher sheet ────────────────────────── */
+
+  const lookSheet = (
+    <Sheet open={lookSheetOpen} onOpenChange={setLookSheetOpen}>
+      <SheetContent
+        side="bottom"
+        className="bg-lk-drawer text-lk-fg border-t border-lk-line rounded-t-[28px] px-5 pt-2.5 font-ui flex flex-col gap-5 max-w-xl mx-auto [&>button:last-child]:hidden"
+        style={{ paddingBottom: "max(env(safe-area-inset-bottom), 28px)" }}
+      >
+        <div className="flex justify-center">
+          <div className="w-10 h-[5px] rounded-full bg-lk-line-strong" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <SheetTitle
+            className={cn(
+              "text-lk-fg",
+              isHoudin ? "font-display font-normal text-[30px] leading-9" : "text-[22px] font-semibold tracking-tight",
+            )}
+          >
+            Look
+          </SheetTitle>
+          <SheetDescription className="text-[15px] leading-[21px] text-lk-muted">
+            Opens when you hold the name in the header for 2 seconds.
+          </SheetDescription>
+        </div>
+
+        <div className="flex gap-3">
+          <LookCard look="miracal" selected={look === "miracal"} onSelect={() => setLook("miracal")} />
+          <LookCard look="houdin" selected={look === "houdin"} onSelect={() => setLook("houdin")} />
+        </div>
+
+        <div className="flex flex-col rounded-2xl bg-lk-surface">
+          <label className="h-14 flex items-center justify-between px-4 border-b border-lk-line cursor-pointer">
+            <span className="text-[17px]">Hide chat history</span>
+            <Switch
+              checked={hideHistory}
+              onCheckedChange={setHideHistory}
+              className="data-[state=checked]:bg-lk-accent data-[state=unchecked]:bg-lk-line-strong"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={clearAllChats}
+            className="h-14 flex items-center px-4 text-[17px] font-medium text-lk-danger text-left"
+          >
+            Clear all chats
+          </button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+
+  /* ── Render ─────────────────────────────────────── */
+
+  const hasMessages = messages.length > 0;
+
+  return (
+    <div className="h-dvh w-full overflow-hidden bg-lk-bg text-lk-fg font-ui flex flex-col">
+      {/* Header */}
+      <header
+        className="shrink-0 z-10 px-3"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="max-w-3xl mx-auto h-14 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open chats"
+            className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={isHoudin ? 1.75 : 2} strokeLinecap="round" aria-hidden="true">
+              <path d="M4 8h16M4 16h10" />
+            </svg>
+          </button>
+
+          {/* Hold for 2 s to open the look switcher. The small label change when
+              the secret is locked in is the performer's cue (was "Model 18.74" → "1874"). */}
+          <div
+            {...longPress}
+            className="select-none [-webkit-touch-callout:none] [-webkit-user-select:none] flex flex-col items-center cursor-default px-3 py-1"
+          >
+            {isHoudin ? (
+              <>
+                <HoudinWordmark className="text-[28px] leading-8 tracking-[-0.01em]" />
+                <span className="text-[11px] leading-3 text-lk-muted tracking-wide">
+                  Model {isUnlocked ? "1874" : "18.74"}
+                </span>
+              </>
+            ) : (
+              <span className="flex items-center gap-1.5 text-lg font-semibold tracking-[-0.01em]">
+                Miracal <span className="text-[#8A8A8A] font-medium">{isUnlocked ? "2" : "2.0"}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#8A8A8A]" strokeWidth={2.5} />
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={startNewChat}
+            aria-label="New chat"
+            className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl"
+          >
+            <SquarePen className="w-[22px] h-[22px]" strokeWidth={isHoudin ? 1.75 : 2} />
+          </button>
+        </div>
+      </header>
+
+      {/* Messages */}
+      <main className="flex-1 min-h-0 overflow-y-auto">
+        {!hasMessages ? (
+          <div className="relative h-full flex flex-col items-center justify-center gap-4 px-8 pb-10 text-center overflow-hidden">
+            {isHoudin ? (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[420px]"
+                  style={{
+                    backgroundImage:
+                      "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(123,75,224,0.34) 0%, rgba(123,75,224,0.10) 45%, rgba(9,8,11,0) 75%)",
+                  }}
+                />
+                <span className="relative text-[13px] font-semibold tracking-[0.22em] uppercase text-lk-accent-text">
+                  Houdini is listening
+                </span>
+                <h2 className="relative font-display text-[44px] leading-[48px] tracking-[-0.015em]">
+                  Picture it <em>clearly.</em>
+                </h2>
+              </>
+            ) : (
+              <>
+                <MiracalGlyph />
+                <h2 className="text-[30px] leading-9 font-semibold tracking-[-0.025em]">What's on your mind?</h2>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="max-w-3xl mx-auto flex flex-col gap-5 px-5 pt-5 pb-6">
+            {messages.map(message =>
+              message.role === "user" ? (
+                <div key={message.id} className="flex justify-end pl-14 pb-2">
+                  <div
+                    className={cn(
+                      "rounded-3xl px-[18px] py-3 text-[19px] leading-[27px] whitespace-pre-wrap break-words bg-lk-surface",
+                      isHoudin && "border border-lk-line",
+                    )}
+                  >
+                    {message.content}
+                  </div>
+                </div>
+              ) : (
+                <div key={message.id} className="flex flex-col gap-2">
+                  {isHoudin && (
+                    <span className="text-[13px] leading-4 font-semibold tracking-[0.22em] uppercase text-lk-accent-text">
+                      Houdini
+                    </span>
+                  )}
+                  <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
+                    {message.id === typingMessageId ? (
+                      <TypeWriter text={message.content} onComplete={() => setTypingMessageId(null)} />
                     ) : (
                       message.content
                     )}
                   </p>
+                  {!isHoudin && message.id !== typingMessageId && (
+                    <div className="flex -ml-2.5">
+                      <button
+                        type="button"
+                        onClick={() => copyMessage(message)}
+                        aria-label="Copy"
+                        className="w-11 h-11 flex items-center justify-center text-lk-muted hover:text-lk-fg"
+                      >
+                        {copiedId === message.id ? <Check className="w-[18px] h-[18px]" /> : <Copy className="w-[18px] h-[18px]" />}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
-
-            {isPending && (
-              <div className="flex gap-3">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full overflow-hidden">
-                  <img src={houdiniIcon} alt="Houdin.ai" className="w-full h-full object-cover" />
-                </div>
-                <div className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3">
-                  <div className="flex gap-1">
-                    <span className="w-2 h-2 bg-zinc-500 rounded-full animate-bounce" style={{ animationDelay: "0ms" }}></span>
-                    <span className="w-2 h-2 bg-zinc-500 rounded-full animate-bounce" style={{ animationDelay: "150ms" }}></span>
-                    <span className="w-2 h-2 bg-zinc-500 rounded-full animate-bounce" style={{ animationDelay: "300ms" }}></span>
-                  </div>
-                </div>
-              </div>
+              ),
             )}
+
+            {isPending &&
+              (isHoudin ? (
+                <div className="relative flex flex-col items-center justify-center gap-6 py-16" aria-live="polite">
+                  {/* The pulse animates transform, so it sits inside a separately centred wrapper. */}
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div
+                      className="stage-pulse shrink-0 w-[430px] h-[430px]"
+                      style={{
+                        backgroundImage:
+                          "radial-gradient(circle at 50% 50%, rgba(123,75,224,0.42) 0%, rgba(123,75,224,0.14) 38%, rgba(9,8,11,0) 68%)",
+                      }}
+                    />
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="orb-pulse relative w-[76px] h-[76px] rounded-full"
+                    style={{
+                      backgroundImage:
+                        "radial-gradient(circle at 35% 30%, #D9C8FF 0%, #9B74F2 35%, #4A2A9E 75%, #1E1330 100%)",
+                    }}
+                  />
+                  <span
+                    className="shimmer-text relative font-display italic text-[34px] leading-10"
+                    style={{ ["--shimmer-dim" as string]: "#6E6A78", ["--shimmer-bright" as string]: "#F4F1EA" }}
+                  >
+                    Reading your mind…
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 text-[19px] leading-[27px]" aria-live="polite">
+                  <span className="w-3 h-3 rounded-full bg-lk-fg animate-pulse" />
+                  <span className="shimmer-text font-medium">Thinking</span>
+                </div>
+              ))}
 
             <div ref={messagesEndRef} />
           </div>
-        </main>
+        )}
+      </main>
 
-        {/* Fixed Bottom Input Area */}
-        <footer className="shrink-0 bg-zinc-950 border-t border-zinc-800 px-4 py-4">
-          <div className="max-w-3xl mx-auto">
-            <div className="relative flex items-end gap-2 bg-zinc-900 rounded-2xl border border-zinc-800 p-2">
-              <textarea
-                ref={textareaRef}
-                placeholder="Master Houdini, read my mind..."
-                value={displayPrompt}
-                onChange={handlePromptChange}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePromptPaste}
-                onCut={handlePromptCut}
-                rows={1}
-                className="flex-1 bg-transparent text-white placeholder:text-zinc-600 resize-none focus:outline-none px-3 py-2 text-sm max-h-32 overflow-y-auto"
-                style={{ minHeight: "40px" }}
-              />
-              <Button
+      {/* Composer */}
+      <footer
+        className="shrink-0 px-3.5 pt-2"
+        style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}
+      >
+        <div className="max-w-3xl mx-auto">
+          {isHoudin && hasMessages && !isPending && (
+            <div className="flex justify-center pb-3">
+              <button
                 type="button"
-                onClick={handleSubmit}
-                disabled={!actualPrompt.trim() || isPending}
-                size="icon"
-                aria-label="Send message"
-                className="flex-shrink-0 w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={startNewChat}
+                className="h-12 flex items-center gap-2.5 px-[22px] rounded-full border border-lk-line-strong bg-[#121016] text-[17px] font-semibold"
               >
-                <Send className="w-4 h-4 text-white" />
-              </Button>
+                <RotateCcw className="w-[18px] h-[18px] text-lk-accent-text" />
+                New volunteer
+              </button>
             </div>
-            <p className="text-center text-zinc-600 text-xs mt-2">
-              Enter to send · Shift+Enter for a new line
-            </p>
+          )}
+
+          <div
+            className={cn(
+              "flex items-end gap-1 p-1.5 rounded-[30px] bg-lk-surface min-h-[60px]",
+              isHoudin && "border border-lk-line",
+            )}
+          >
+            <div className="w-12 h-12 shrink-0 flex items-center justify-center text-lk-muted" aria-hidden="true">
+              <Plus className="w-[22px] h-[22px]" strokeWidth={isHoudin ? 1.75 : 2} />
+            </div>
+            <textarea
+              ref={textareaRef}
+              placeholder={isHoudin ? "Ask Houdini anything" : "Ask anything"}
+              aria-label="Message"
+              value={displayPrompt}
+              onChange={handlePromptChange}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePromptPaste}
+              onCut={handlePromptCut}
+              rows={1}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="send"
+              className="flex-1 min-w-0 self-center bg-transparent text-lk-fg placeholder:text-lk-muted resize-none focus:outline-none py-3 text-[18px] leading-6 max-h-40 overflow-y-auto"
+            />
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={!isPending && !actualPrompt.trim()}
+              aria-label={isPending ? "Waiting for reply" : "Send message"}
+              className="w-12 h-12 shrink-0 rounded-full bg-lk-accent text-lk-accent-fg flex items-center justify-center disabled:opacity-40 transition-opacity"
+            >
+              {isPending ? (
+                <Square className="w-3.5 h-3.5" fill="currentColor" strokeWidth={0} />
+              ) : (
+                <ArrowUp className="w-5 h-5" strokeWidth={2.5} />
+              )}
+            </button>
           </div>
-        </footer>
-      </div>
+        </div>
+      </footer>
+
+      {drawer}
+      {lookSheet}
     </div>
   );
 }

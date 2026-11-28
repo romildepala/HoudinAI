@@ -11,6 +11,22 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       colors: {
+        lk: {
+          bg: "var(--lk-bg)",
+          fg: "var(--lk-fg)",
+          "fg-soft": "var(--lk-fg-soft)",
+          muted: "var(--lk-muted)",
+          surface: "var(--lk-surface)",
+          drawer: "var(--lk-drawer)",
+          "row-active": "var(--lk-row-active)",
+          line: "var(--lk-line)",
+          "line-strong": "var(--lk-line-strong)",
+          accent: "var(--lk-accent)",
+          "accent-fg": "var(--lk-accent-fg)",
+          "accent-text": "var(--lk-accent-text)",
+          "accent-soft": "var(--lk-accent-soft)",
+          danger: "var(--lk-danger)",
+        },
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
