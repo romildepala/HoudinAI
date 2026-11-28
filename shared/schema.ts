@@ -14,6 +14,8 @@ export interface ChatMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
+  /** Show the Performer Pack offer under this (failed-prompt) reply. */
+  offer?: boolean;
 }
 
 export const insertChatSessionSchema = createInsertSchema(chatSessions).omit({
