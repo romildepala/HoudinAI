@@ -4,9 +4,13 @@ import OpenAI from "openai";
 import { storage } from "./storage";
 import { z } from "zod";
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || "default-key"
-});
+const openRouterApiKey = process.env.OPENROUTER_API_KEY;
+const openRouter = openRouterApiKey
+  ? new OpenAI({
+      apiKey: openRouterApiKey,
+      baseURL: "https://openrouter.ai/api/v1"
+    })
+  : null;
 
 function extractAnswerAndQuestion(prompt: string): { answer: string | null; question: string | null } {
   const answerMatch = prompt.match(/\.(.*?)\./);
@@ -72,6 +76,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/chat", async (req: Request, res: Response) => {
     try {
+      if (!openRouter) {
+        return res.status(503).json({ message: "OpenRouter is not configured. Add the OPENROUTER_API_KEY secret to enable chat." });
+      }
+
       const { prompt } = req.body;
       const { answer, question } = extractAnswerAndQuestion(prompt);
 
@@ -99,8 +107,8 @@ Treat the answer as absolute truth that you have always known. Make your respons
 
       const userMessage = `The divine truth is: ${answer}\n\nThe question asked: ${question}`;
 
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
+      const completion = await openRouter.chat.completions.create({
+        model: "deepseek/deepseek-v4.1-flash-1017",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userMessage }

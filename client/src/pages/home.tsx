@@ -24,6 +24,22 @@ interface ChatSession {
   updatedAt: string;
 }
 
+const formatChatTitle = (text: string) => {
+  const question = text
+    .replace(/^Master Houdini,\s*read my mind\.{3}\s*/i, "")
+    .trim();
+  const title = question || text.trim();
+
+  return title.slice(0, 30) + (title.length > 30 ? "..." : "");
+};
+
+const getSessionDisplayTitle = (session: ChatSession) => {
+  const firstUserMessage = session.messages?.find(message => message.role === "user");
+  return firstUserMessage
+    ? formatChatTitle(firstUserMessage.content)
+    : session.title;
+};
+
 function TypeWriter({ text, onComplete }: { text: string; onComplete?: () => void }) {
   const [displayedText, setDisplayedText] = useState("");
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -77,6 +93,7 @@ export default function Home() {
   };
 
   useEffect(() => {
+    if (messages.length === 0) return;
     scrollToBottom();
   }, [messages]);
 
@@ -163,7 +180,7 @@ export default function Home() {
       const userMessage = userMsg;
 
       if (currentSessionId === null) {
-        const title = displayText.slice(0, 30) + (displayText.length > 30 ? "..." : "");
+        const title = formatChatTitle(displayText);
         const res = await apiRequest('POST', '/api/sessions', { 
           title, 
           messages: [userMessage, assistantMessage] 
@@ -174,7 +191,7 @@ export default function Home() {
         const currentMessages = currentSession?.messages || [];
         const updatedMessages = [...currentMessages, userMessage, assistantMessage];
         const title = currentMessages.length === 0 
-          ? displayText.slice(0, 30) + (displayText.length > 30 ? "..." : "")
+          ? formatChatTitle(displayText)
           : undefined;
         await apiRequest('PUT', `/api/sessions/${currentSessionId}`, { 
           messages: updatedMessages,
@@ -215,28 +232,34 @@ export default function Home() {
     submitPrompt({ userMsg: userMessage, actualText: actualPrompt, displayText: displayPrompt });
   };
 
+  const replacePromptSelection = (start: number, end: number, insertedText: string) => {
+    const nextPrompt = actualPrompt.slice(0, start) + insertedText + actualPrompt.slice(end);
+    cursorPositionRef.current = start + insertedText.length;
+    setActualPrompt(nextPrompt);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const textarea = e.currentTarget;
     const selStart = textarea.selectionStart;
     const selEnd = textarea.selectionEnd;
     const hasSelection = selStart !== selEnd;
 
-    if (e.key === 'Enter' && !e.shiftKey && actualPrompt.trim() && !isPending) {
+    if (e.key === "Enter") {
       e.preventDefault();
-      handleSubmit();
+      if (e.shiftKey) {
+        if (!isPending) replacePromptSelection(selStart, selEnd, "\n");
+      } else if (actualPrompt.trim() && !isPending) {
+        handleSubmit();
+      }
       return;
     }
 
     if (e.key === 'Backspace') {
       e.preventDefault();
       if (hasSelection) {
-        const newText = actualPrompt.slice(0, selStart) + actualPrompt.slice(selEnd);
-        cursorPositionRef.current = selStart;
-        setActualPrompt(newText);
+        replacePromptSelection(selStart, selEnd, "");
       } else if (selStart > 0) {
-        const newText = actualPrompt.slice(0, selStart - 1) + actualPrompt.slice(selStart);
-        cursorPositionRef.current = selStart - 1;
-        setActualPrompt(newText);
+        replacePromptSelection(selStart - 1, selStart, "");
       }
       return;
     }
@@ -244,24 +267,36 @@ export default function Home() {
     if (e.key === 'Delete') {
       e.preventDefault();
       if (hasSelection) {
-        const newText = actualPrompt.slice(0, selStart) + actualPrompt.slice(selEnd);
-        cursorPositionRef.current = selStart;
-        setActualPrompt(newText);
+        replacePromptSelection(selStart, selEnd, "");
       } else if (selStart < actualPrompt.length) {
-        const newText = actualPrompt.slice(0, selStart) + actualPrompt.slice(selStart + 1);
-        cursorPositionRef.current = selStart;
-        setActualPrompt(newText);
+        replacePromptSelection(selStart, selStart + 1, "");
       }
       return;
     }
 
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    if (Array.from(e.key).length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      const newText = actualPrompt.slice(0, selStart) + e.key + actualPrompt.slice(selEnd);
-      cursorPositionRef.current = selStart + 1;
-      setActualPrompt(newText);
+      replacePromptSelection(selStart, selEnd, e.key);
       return;
     }
+  };
+
+  const handlePromptPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    const textarea = e.currentTarget;
+    replacePromptSelection(
+      textarea.selectionStart,
+      textarea.selectionEnd,
+      e.clipboardData.getData("text")
+    );
+  };
+
+  const handlePromptCut = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const textarea = e.currentTarget;
+    if (textarea.selectionStart === textarea.selectionEnd) return;
+
+    e.preventDefault();
+    replacePromptSelection(textarea.selectionStart, textarea.selectionEnd, "");
   };
 
   const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -314,7 +349,7 @@ export default function Home() {
               }}
             >
               <MessageSquare className="w-4 h-4 flex-shrink-0" />
-              <span className="flex-1 truncate text-sm">{session.title}</span>
+              <span className="flex-1 truncate text-sm">{getSessionDisplayTitle(session)}</span>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -345,16 +380,16 @@ export default function Home() {
   );
 
   return (
-    <div className="min-h-screen w-full bg-zinc-950 text-white flex">
+    <div className="h-dvh w-full overflow-hidden bg-zinc-950 text-white flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-64 bg-zinc-900 border-r border-zinc-800 flex-col">
+      <aside className="hidden md:flex h-full min-h-0 w-64 bg-zinc-900 border-r border-zinc-800 flex-col">
         <SidebarContent />
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-h-screen">
+      <div className="flex-1 flex flex-col min-h-0 min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-10 bg-zinc-900 border-b border-zinc-800 px-4 py-3">
+        <header className="shrink-0 z-10 bg-zinc-900 border-b border-zinc-800 px-4 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               {/* Mobile Menu Button */}
@@ -381,7 +416,7 @@ export default function Home() {
         </header>
 
         {/* Chat Messages Area */}
-        <main className="flex-1 overflow-y-auto px-4 py-6">
+        <main className="flex-1 min-h-0 overflow-y-auto px-4 py-6">
           <div className="max-w-3xl mx-auto space-y-6">
             {messages.length === 0 && (
               <div className="text-center py-16">
@@ -450,7 +485,7 @@ export default function Home() {
         </main>
 
         {/* Fixed Bottom Input Area */}
-        <footer className="sticky bottom-0 bg-zinc-950 border-t border-zinc-800 px-4 py-4">
+        <footer className="shrink-0 bg-zinc-950 border-t border-zinc-800 px-4 py-4">
           <div className="max-w-3xl mx-auto">
             <div className="relative flex items-end gap-2 bg-zinc-900 rounded-2xl border border-zinc-800 p-2">
               <textarea
@@ -459,21 +494,25 @@ export default function Home() {
                 value={displayPrompt}
                 onChange={handlePromptChange}
                 onKeyDown={handleKeyDown}
+                onPaste={handlePromptPaste}
+                onCut={handlePromptCut}
                 rows={1}
                 className="flex-1 bg-transparent text-white placeholder:text-zinc-600 resize-none focus:outline-none px-3 py-2 text-sm max-h-32 overflow-y-auto"
                 style={{ minHeight: "40px" }}
               />
               <Button
+                type="button"
                 onClick={handleSubmit}
                 disabled={!actualPrompt.trim() || isPending}
                 size="icon"
+                aria-label="Send message"
                 className="flex-shrink-0 w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send className="w-4 h-4 text-white" />
               </Button>
             </div>
             <p className="text-center text-zinc-600 text-xs mt-2">
-              Press Enter to send
+              Enter to send · Shift+Enter for a new line
             </p>
           </div>
         </footer>
