@@ -115,62 +115,59 @@ function InstructionsContent() {
           </div>
           <h1 className="text-3xl font-bold mb-2">How the Magic Works</h1>
           <p className="text-zinc-400">
-            The secret behind Houdin.ai's mind-reading is surprisingly simple — and absolutely devastating as a party trick.
+            It's a trick. Here's how to do it.
           </p>
         </div>
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-purple-400">The Prompt Format</h2>
-          <p className="text-zinc-300 text-sm leading-relaxed">
-            Everything hinges on a special way of typing the message. The format is:
-          </p>
+          <h2 className="text-lg font-semibold text-purple-400">The Format</h2>
           <div className="bg-zinc-950 rounded-xl p-4 font-mono text-sm text-green-400 border border-zinc-800">
-            .secret answer., the question you're asking
+            .answer., question
           </div>
           <p className="text-zinc-400 text-sm leading-relaxed">
-            The answer is wrapped in dots at the start. After the comma comes the question. The app hides the dots-and-answer part on screen, replacing it with "Master Houdini, read my mind..." — so anyone watching only sees a mysterious incantation.
+            Wrap the answer in dots at the start, then a comma, then the question. The app hides the answer from the screen — anyone watching only sees "Master Houdini, read my mind..."
           </p>
         </section>
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-purple-400">Step-by-Step Example</h2>
+          <h2 className="text-lg font-semibold text-purple-400">How to Run It</h2>
           <ol className="space-y-4">
             <li className="flex gap-3">
               <span className="flex-shrink-0 w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 text-xs flex items-center justify-center font-bold">1</span>
               <div>
                 <p className="text-zinc-300 text-sm font-medium">Ask your friend to think of something</p>
-                <p className="text-zinc-500 text-xs mt-1">e.g. their favourite film, a number, a person's name</p>
+                <p className="text-zinc-500 text-xs mt-1">A film, a number, a name — anything</p>
               </div>
             </li>
             <li className="flex gap-3">
               <span className="flex-shrink-0 w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 text-xs flex items-center justify-center font-bold">2</span>
               <div>
-                <p className="text-zinc-300 text-sm font-medium">Secretly find out the answer</p>
-                <p className="text-zinc-500 text-xs mt-1">Ask them to whisper it, write it on paper, or show you quickly when others aren't watching</p>
+                <p className="text-zinc-300 text-sm font-medium">Find out the answer without making it obvious</p>
+                <p className="text-zinc-500 text-xs mt-1">Have them whisper it, write it down, or mouth it to you</p>
               </div>
             </li>
             <li className="flex gap-3">
               <span className="flex-shrink-0 w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 text-xs flex items-center justify-center font-bold">3</span>
               <div>
-                <p className="text-zinc-300 text-sm font-medium">Type the prompt using the secret format</p>
+                <p className="text-zinc-300 text-sm font-medium">Type it in</p>
                 <div className="bg-zinc-950 rounded-lg p-3 font-mono text-xs text-green-400 border border-zinc-800 mt-2">
                   .Inception., What's my favourite film?
                 </div>
-                <p className="text-zinc-500 text-xs mt-1">On screen, this shows as: "Master Houdini, read my mind... What's my favourite film?"</p>
+                <p className="text-zinc-500 text-xs mt-1">They see: "Master Houdini, read my mind... What's my favourite film?"</p>
               </div>
             </li>
             <li className="flex gap-3">
               <span className="flex-shrink-0 w-6 h-6 rounded-full bg-purple-500/20 text-purple-400 text-xs flex items-center justify-center font-bold">4</span>
               <div>
-                <p className="text-zinc-300 text-sm font-medium">Send it and watch the reaction</p>
-                <p className="text-zinc-500 text-xs mt-1">Houdin.ai responds as if it has always known the answer — no explanation, no caveats, just divine certainty</p>
+                <p className="text-zinc-300 text-sm font-medium">Send it</p>
+                <p className="text-zinc-500 text-xs mt-1">Houdin.ai answers as if it already knew</p>
               </div>
             </li>
           </ol>
         </section>
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-purple-400">More Examples</h2>
+          <h2 className="text-lg font-semibold text-purple-400">Examples</h2>
           <div className="space-y-3">
             {[
               { input: ".42., What number am I thinking of?", label: "A number" },
@@ -187,12 +184,12 @@ function InstructionsContent() {
         </section>
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-3">
-          <h2 className="text-lg font-semibold text-purple-400">Pro Tips</h2>
+          <h2 className="text-lg font-semibold text-purple-400">Tips</h2>
           <ul className="space-y-2 text-sm text-zinc-300">
-            <li className="flex gap-2"><span className="text-purple-400">→</span> Don't let anyone see you typing — turn slightly away or cover the keyboard</li>
-            <li className="flex gap-2"><span className="text-purple-400">→</span> Have them read the AI's response aloud for maximum effect</li>
-            <li className="flex gap-2"><span className="text-purple-400">→</span> Do it 2–3 times in a row with different people — it gets more unbelievable each round</li>
-            <li className="flex gap-2"><span className="text-purple-400">→</span> Stay calm and act like it's totally normal — confidence sells the trick</li>
+            <li className="flex gap-2"><span className="text-purple-400">→</span> Turn slightly away when typing so they can't see the screen</li>
+            <li className="flex gap-2"><span className="text-purple-400">→</span> Have them read the response out loud</li>
+            <li className="flex gap-2"><span className="text-purple-400">→</span> Run it a few times in a row — each one lands harder</li>
+            <li className="flex gap-2"><span className="text-purple-400">→</span> Don't break character</li>
           </ul>
         </section>
 
