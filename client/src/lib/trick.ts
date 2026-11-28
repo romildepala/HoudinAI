@@ -1,0 +1,96 @@
+/**
+ * The trick's input masking.
+ *
+ * The performer types `.secret., question`. While the secret is being typed
+ * (from the opening period up to and including the closing period) the
+ * composer shows the matching characters of MASK_PHRASE instead, so the
+ * audience only ever sees "Master Houdini, read my mind...". Everything after
+ * the closing period is shown as typed.
+ *
+ * The display string always has exactly the same length as the real string,
+ * so a cursor position or selection in one maps 1:1 onto the other.
+ */
+export const MASK_PHRASE = "Master Houdini, read my mind...";
+
+/** Character used to keep masking once a secret runs past the end of MASK_PHRASE. */
+const MASK_OVERFLOW_CHAR = ".";
+
+export function maskPrompt(text: string): string {
+  if (!text.startsWith(".")) return text;
+
+  const closingPeriodIndex = text.indexOf(".", 1);
+  let result = "";
+
+  for (let i = 0; i < text.length; i++) {
+    const isSecret = closingPeriodIndex === -1 || i <= closingPeriodIndex;
+    if (isSecret) {
+      // Previously a secret longer than the phrase leaked its tail; pad with
+      // dots instead so the phrase just reads "...read my mind......".
+      result += i < MASK_PHRASE.length ? MASK_PHRASE[i] : MASK_OVERFLOW_CHAR;
+    } else {
+      result += text[i];
+    }
+  }
+
+  return result;
+}
+
+/** Two periods typed means the secret is locked in (used for the performer's header cue). */
+export function isSecretLocked(text: string): boolean {
+  return (text.match(/\./g) || []).length >= 2;
+}
+
+export interface PromptEdit {
+  start: number;
+  end: number;
+  inserted: string;
+}
+
+/**
+ * Work out what the browser changed in the (masked) textarea, so it can be
+ * applied to the real prompt instead.
+ *
+ * Desktop keyboards are handled on keydown, but Android keyboards (and
+ * predictive text, swipe typing, autocorrect, dictation) report key
+ * "Unidentified" and only tell us about the change through input events.
+ * Comparing the old display value with the new textarea value, anchored on
+ * the caret, recovers the exact edit.
+ */
+export function diffPromptEdit(previous: string, next: string, caret: number): PromptEdit | null {
+  if (previous === next) return null;
+
+  const suffixLength = Math.max(0, Math.min(next.length - caret, previous.length));
+  const maxPrefix = Math.min(caret, previous.length - suffixLength);
+
+  let prefix = 0;
+  while (prefix < maxPrefix && previous[prefix] === next[prefix]) prefix++;
+
+  return {
+    start: prefix,
+    end: previous.length - suffixLength,
+    inserted: next.slice(prefix, caret),
+  };
+}
+
+/**
+ * History shows the question only. Strip the masked phrase (or the part of it
+ * that was shown) from the start of a stored user message.
+ */
+export function stripMaskPhrase(text: string): string {
+  const trimmed = text.trim();
+  let matched = 0;
+  while (
+    matched < trimmed.length &&
+    (matched < MASK_PHRASE.length
+      ? trimmed[matched] === MASK_PHRASE[matched]
+      : trimmed[matched] === MASK_OVERFLOW_CHAR)
+  ) {
+    matched++;
+  }
+
+  // Only treat it as the trick if a meaningful part of the phrase matched,
+  // so an ordinary message like "Make me laugh" is left alone.
+  if (matched < "Master".length) return trimmed;
+
+  return trimmed.slice(matched).replace(/^[\s,.;:!?-]+/, "").trim();
+}
