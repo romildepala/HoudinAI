@@ -5,6 +5,7 @@ import { sendMessage } from "@/lib/openai";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import {
+  ArrowRight,
   ArrowUp,
   BookLock,
   Check,
@@ -18,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook } from "@/lib/look";
 import { diffPromptEdit, isSecretLocked, maskPrompt, stripMaskPhrase } from "@/lib/trick";
@@ -27,6 +28,7 @@ interface Message {
   id: number;
   role: "user" | "assistant";
   content: string;
+  offer?: boolean;
 }
 
 interface ChatSession {
@@ -187,6 +189,40 @@ function LookCard({
   );
 }
 
+/* ── Performer Pack offer (shown under the failed-prompt reply) ── */
+
+function PackOffer({ isHoudin }: { isHoudin: boolean }) {
+  return (
+    <Link
+      href="/pack"
+      className={cn(
+        "mt-1 flex items-center gap-4 rounded-2xl border p-4 pr-3 no-underline transition-colors",
+        isHoudin
+          ? "border-lk-line bg-lk-surface hover:border-lk-accent-text"
+          : "border-lk-line bg-lk-bg hover:bg-lk-surface",
+      )}
+    >
+      <div className="flex-1 min-w-0">
+        <div
+          className={cn(
+            "text-[12px] font-semibold uppercase tracking-[0.2em]",
+            isHoudin ? "text-lk-accent-text" : "text-lk-muted",
+          )}
+        >
+          Learn the secret
+        </div>
+        <div className={cn("text-lk-fg", isHoudin ? "font-display text-[26px] leading-8" : "text-[18px] font-semibold mt-0.5")}>
+          Houdin.ai Performer Pack
+        </div>
+        <div className="text-[15px] text-lk-muted mt-0.5">Scripts, routines and the method · £9.99</div>
+      </div>
+      <span className="w-11 h-11 shrink-0 rounded-full bg-lk-accent text-lk-accent-fg flex items-center justify-center">
+        <ArrowRight className="w-5 h-5" />
+      </span>
+    </Link>
+  );
+}
+
 /* ── Page ──────────────────────────────────────────── */
 
 export default function Home() {
@@ -273,6 +309,7 @@ export default function Home() {
         id: assistantMessageId,
         role: "assistant",
         content: chatResponse.response,
+        ...(chatResponse.offer ? { offer: true } : {}),
       };
       const userMessage = userMsg;
 
@@ -721,6 +758,7 @@ export default function Home() {
                       message.content
                     )}
                   </p>
+                  {message.offer && message.id !== typingMessageId && <PackOffer isHoudin={isHoudin} />}
                   {!isHoudin && message.id !== typingMessageId && (
                     <div className="flex -ml-2.5">
                       <button

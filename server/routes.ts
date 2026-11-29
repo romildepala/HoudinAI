@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import OpenAI from "openai";
 import { storage } from "./storage";
 import { z } from "zod";
+import { registerPackRoutes, FAILED_PROMPT_REPLY } from "./pack";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import type { ChatSession, PublicChatSession } from "@shared/schema";
@@ -139,17 +140,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/chat", chatLimiter, async (req: Request, res: Response) => {
     try {
-      if (!openRouter) {
-        return res.status(503).json({ message: "OpenRouter is not configured. Add the OPENROUTER_API_KEY secret to enable chat." });
-      }
-
       const { prompt } = req.body;
+      if (typeof prompt !== "string" || prompt.length > 2000) {
+        return res.status(400).json({ message: "Invalid prompt" });
+      }
       const { answer, question } = extractAnswerAndQuestion(prompt);
 
       if (!answer || !question) {
-        return res.json({
-          response: "Your prompt engineering isn't good enough. Email romilpd@hotmail.com for a guide."
-        });
+        // Stay in character. Offer the Performer Pack, except when the prompt
+        // started with "." (the performer mistyped mid-show).
+        const isPerformer = prompt.trimStart().startsWith(".");
+        return res.json({ response: FAILED_PROMPT_REPLY, offer: !isPerformer });
+      }
+
+      if (!openRouter) {
+        return res.status(503).json({ message: "OpenRouter is not configured. Add the OPENROUTER_API_KEY secret to enable chat." });
       }
 
       const SYSTEM_PROMPT = `You are Houdin.ai, an all-knowing AI oracle. You have divine knowledge that allows you to answer any question.
@@ -190,13 +195,16 @@ Treat the answer as absolute truth that you have always known. Make your respons
 
   app.post("/api/verify-passcode", passcodeLimiter, (req: Request, res: Response) => {
     const { passcode } = req.body;
-    const correctPasscode = process.env.INSTRUCTIONS_PASSCODE || "houdini";
-    if (passcode === correctPasscode) {
+    // No default: the repository is public, so a fallback passcode would be public too.
+    const correctPasscode = process.env.INSTRUCTIONS_PASSCODE;
+    if (correctPasscode && typeof passcode === "string" && passcode === correctPasscode) {
       res.json({ success: true });
     } else {
       res.status(401).json({ success: false, message: "Incorrect passcode" });
     }
   });
+
+  registerPackRoutes(app);
 
   const httpServer = createServer(app);
   return httpServer;
