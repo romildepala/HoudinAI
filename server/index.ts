@@ -3,43 +3,47 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "200kb" }));
 app.use(express.urlencoded({ extended: false }));
 
-// Add CORS headers for development
+// Behind Replit's proxy: use the first X-Forwarded-For hop as the client IP (rate limiting).
+app.set("trust proxy", 1);
+
+// CORS: only houdin.ai (plus localhost in development). Same-origin requests
+// from the app itself don't need CORS at all. Extra origins can be added with
+// ALLOWED_ORIGINS (comma-separated).
+const allowedOrigins = new Set([
+  "https://houdin.ai",
+  "https://www.houdin.ai",
+  ...(process.env.ALLOWED_ORIGINS || "").split(",").map(o => o.trim()).filter(Boolean),
+]);
+const isDev = process.env.NODE_ENV !== "production";
+
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+  const origin = req.get("Origin");
+  const allowed =
+    !!origin && (allowedOrigins.has(origin) || (isDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)));
+  if (allowed) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Vary", "Origin");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type, X-Device-Key");
+  }
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(allowed ? 204 : 403);
   }
   next();
 });
 
-// Request logging middleware
+// Request logging: method, path, status and timing only. Response bodies are
+// never logged (they contain volunteers' answers).
 app.use((req, res, next) => {
   const start = Date.now();
-  const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
   res.on("finish", () => {
-    const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-      log(logLine);
+    if (req.path.startsWith("/api")) {
+      log(`${req.method} ${req.path} ${res.statusCode} in ${Date.now() - start}ms`);
     }
   });
-
   next();
 });
 
@@ -53,9 +57,10 @@ app.use((req, res, next) => {
 
   // Error handling middleware
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('Error:', err);
+    console.error("Error:", err);
     const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
+    // Never send internal error details to the browser.
+    const message = status < 500 && err.expose ? err.message : "Something went wrong";
     res.status(status).json({ message });
   });
 
@@ -64,7 +69,7 @@ app.use((req, res, next) => {
     serveStatic(app);
   }
 
-  const port = process.env.PORT || 5000;
+  const port = Number(process.env.PORT) || 5000;
   server.listen(port, "0.0.0.0", () => {
     log(`Server running at http://0.0.0.0:${port}`);
   });
