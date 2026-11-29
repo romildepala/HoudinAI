@@ -131,8 +131,9 @@ Treat the answer as absolute truth that you have always known. Make your respons
 
   app.post("/api/verify-passcode", (req: Request, res: Response) => {
     const { passcode } = req.body;
-    const correctPasscode = process.env.INSTRUCTIONS_PASSCODE || "houdini";
-    if (passcode === correctPasscode) {
+    // No default: the repository is public, so a fallback passcode would be public too.
+    const correctPasscode = process.env.INSTRUCTIONS_PASSCODE;
+    if (correctPasscode && typeof passcode === "string" && passcode === correctPasscode) {
       res.json({ success: true });
     } else {
       res.status(401).json({ success: false, message: "Incorrect passcode" });
