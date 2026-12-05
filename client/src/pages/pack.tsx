@@ -88,7 +88,7 @@ export default function Pack() {
         </section>
 
         <section className="mt-8 text-center">
-          <div className={cn(isHoudin ? "font-display text-[56px] leading-none" : "text-[44px] font-semibold tracking-tight")}>
+          <div className="text-[44px] leading-none font-semibold tracking-tight">
             {PACK_PRICE}
           </div>
           <div className="text-[15px] text-lk-muted mt-1">One-off payment · Instant access · PDF included</div>

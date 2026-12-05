@@ -5,6 +5,7 @@ export type Look = "miracal" | "houdin";
 const LOOK_KEY = "houdinai_look";
 const HIDE_HISTORY_KEY = "houdinai_hide_history";
 const CLEARED_BEFORE_KEY = "houdinai_cleared_before_id";
+const SHOW_MODE_KEY = "houdinai_show_mode";
 
 const MIRACAL_FAVICON =
   "data:image/svg+xml," +
@@ -132,4 +133,13 @@ export function useHideHistory() {
  */
 export function useClearedBefore() {
   return usePersistentState<number>(CLEARED_BEFORE_KEY, () => 0, raw => Number(raw) || 0);
+}
+
+/**
+ * Show mode: for performing. Prompts without the trick format get a
+ * believable reply in the current look's voice: no "incantation" line and
+ * no Performer Pack offer, so nothing on screen breaks the illusion.
+ */
+export function useShowMode() {
+  return usePersistentState<boolean>(SHOW_MODE_KEY, () => false, raw => raw === "true");
 }

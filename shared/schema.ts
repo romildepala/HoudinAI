@@ -18,6 +18,8 @@ export interface ChatMessage {
   content: string;
   /** Show the Performer Pack offer under this (failed-prompt) reply. */
   offer?: boolean;
+  /** A successful trick answer: the last sentence is shown as the big reveal. */
+  reveal?: boolean;
 }
 
 export const insertChatSessionSchema = createInsertSchema(chatSessions).omit({

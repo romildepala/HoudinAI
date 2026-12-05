@@ -94,3 +94,26 @@ export function stripMaskPhrase(text: string): string {
 
   return trimmed.slice(matched).replace(/^[\s,.;:!?-]+/, "").trim();
 }
+
+/**
+ * True while the performer is still typing the hidden part of a trick: from
+ * the opening "." until the closing "." and the comma after it. Keyboard
+ * help (autocorrect, predictive text, auto-capitalise, spellcheck) must be
+ * off during this part: it would "correct" the masked words on screen and
+ * corrupt the hidden secret. Once ".secret.," is complete, the rest is shown
+ * as typed, so keyboard help can come back on for the question.
+ */
+export function isTypingSecret(text: string): boolean {
+  return text.startsWith(".") && !/^\.[^.]*\.\s*,/.test(text);
+}
+
+/**
+ * Split a reply into its body and the final sentence, which is the reveal
+ * (the AI is asked to end with a plain statement of the answer).
+ */
+export function splitReveal(text: string): { body: string; reveal: string } {
+  const trimmed = text.trim();
+  const match = trimmed.match(/^([\s\S]*[.!?…]["”’)]?)\s+([^.!?…]+[.!?…]?["”’)]?)$/);
+  if (!match || match[2].length > 90) return { body: trimmed, reveal: "" };
+  return { body: match[1].trim(), reveal: match[2].trim() };
+}

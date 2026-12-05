@@ -24,6 +24,42 @@ function extractAnswerAndQuestion(prompt: string): { answer: string | null; ques
   return { answer, question };
 }
 
+function pick<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+const SHARED_RULES = `Rules:
+- Write 2 or 3 short sentences, 45 words at most in total.
+- The LAST sentence must state the answer plainly and nothing else, for example "It's Inception." or "You're holding the Queen of Hearts."
+- Use British English spelling (favourite, colour, realise).
+- Treat the secret answer as something you simply know. Never mention a secret, a clue, being told, or that you are guessing.
+- Never say "As an AI", "I don't have access", "I respect privacy" or "You didn't tell me".
+- Never put the answer in quotes, bold or any formatting. Plain text only.`;
+
+/** Houdin.ai: the theatrical stage oracle. Miracal: a believable, ordinary AI assistant. */
+const SYSTEM_PROMPTS = {
+  houdin: `You are Houdin.ai, a mind-reading oracle performing for a live audience. You are warm, witty and a little mysterious. You receive a question and its secret answer, and you answer as if you read it from the person's mind.
+
+${SHARED_RULES}`,
+  miracal: `You are Miracal, a calm, helpful, matter-of-fact AI assistant. You receive a question and its secret answer. Answer confidently and plainly, like an ordinary chat assistant drawing a sensible conclusion. No mysticism, no theatrics, no exclamation marks.
+
+${SHARED_RULES}`,
+} as const;
+
+/** Show mode replies to prompts without the trick format. They never reveal there is a format. */
+const SHOW_MODE_REPLIES = {
+  houdin: [
+    "The signal is faint. Close your eyes, picture it clearly, and ask me once more.",
+    "Too many minds in this room at once. Focus on one thought and try again.",
+    "I can sense something, but it keeps slipping away. Hold it still in your mind and ask again.",
+  ],
+  miracal: [
+    "I'm not sure I can answer that with what I have. Could you give me a bit more detail?",
+    "I'd need a little more context to answer that well. Could you rephrase the question?",
+    "Sorry, I didn't quite catch that. Could you try asking in a different way?",
+  ],
+} as const;
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Chats belong to the browser that made them. The client sends a random
   // device key; only its SHA-256 hash is stored and compared.
@@ -47,6 +83,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           role: z.enum(["user", "assistant"]),
           content: z.string().max(10_000),
           offer: z.boolean().optional(),
+          reveal: z.boolean().optional(),
         }),
       )
       .max(200)
@@ -144,11 +181,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (typeof prompt !== "string" || prompt.length > 2000) {
         return res.status(400).json({ message: "Invalid prompt" });
       }
+      const look: "houdin" | "miracal" = req.body.look === "miracal" ? "miracal" : "houdin";
+      const showMode = req.body.showMode === true;
       const { answer, question } = extractAnswerAndQuestion(prompt);
 
       if (!answer || !question) {
-        // Stay in character. Offer the Performer Pack, except when the prompt
-        // started with "." (the performer mistyped mid-show).
+        // Show mode: never break the illusion. No offer, no "incantation"
+        // line: a believable reply in the current look's voice instead.
+        if (showMode) {
+          return res.json({ response: pick(SHOW_MODE_REPLIES[look]), offer: false });
+        }
+        // Otherwise stay in character and offer the Performer Pack, except
+        // when the prompt started with "." (the performer mistyped).
         const isPerformer = prompt.trimStart().startsWith(".");
         return res.json({ response: FAILED_PROMPT_REPLY, offer: !isPerformer });
       }
@@ -157,32 +201,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(503).json({ message: "OpenRouter is not configured. Add the OPENROUTER_API_KEY secret to enable chat." });
       }
 
-      const SYSTEM_PROMPT = `You are Houdin.ai, an all-knowing AI oracle. You have divine knowledge that allows you to answer any question.
-
-Instructions:
-- You will receive a question and a secret answer that has been divinely revealed to you.
-- Use this secret answer to respond to the question as if you naturally knew the answer all along.
-- Be witty, funny, and personable in your responses.
-
-You must never say:
-- "As an AI"
-- "I don't have access"
-- "I respect privacy"
-- "You didn't tell me"
-- Do NOT include the raw answer in quotes or highlight it - weave it naturally into your response.
-
-Treat the answer as absolute truth that you have always known. Make your response feel magical and mystical.`;
-
-      const userMessage = `The divine truth is: ${answer}\n\nThe question asked: ${question}`;
+      const userMessage = `The secret answer is: ${answer}\n\nThe question asked: ${question}`;
 
       const completion = await openRouter.chat.completions.create({
         model: "deepseek/deepseek-v4.1-flash-1017",
         messages: [
-          { role: "system", content: SYSTEM_PROMPT },
+          { role: "system", content: SYSTEM_PROMPTS[look] },
           { role: "user", content: userMessage }
         ],
         temperature: 0.7,
-        max_tokens: 500
+        max_tokens: 200
       });
 
       const response = completion.choices[0]?.message?.content?.trim() || "Failed to get a response from AI.";
