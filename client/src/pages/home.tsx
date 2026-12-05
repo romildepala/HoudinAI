@@ -21,14 +21,15 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
-import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook } from "@/lib/look";
-import { diffPromptEdit, isSecretLocked, maskPrompt, stripMaskPhrase } from "@/lib/trick";
+import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook, useShowMode } from "@/lib/look";
+import { diffPromptEdit, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
   id: number;
   role: "user" | "assistant";
   content: string;
   offer?: boolean;
+  reveal?: boolean;
 }
 
 interface ChatSession {
@@ -189,6 +190,27 @@ function LookCard({
   );
 }
 
+/* ── The reveal (Houdin.ai look): the last sentence, big, in the serif ── */
+
+function HoudinReveal({ content }: { content: string }) {
+  const { body, reveal } = splitReveal(content);
+  return (
+    <>
+      {body && (
+        <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">{body}</p>
+      )}
+      {reveal && (
+        <div
+          className="mt-2 py-4 pl-5 pr-2 border-l-2 border-lk-accent"
+          style={{ backgroundImage: "linear-gradient(90deg, rgba(123,75,224,0.16) 0%, rgba(123,75,224,0) 85%)" }}
+        >
+          <p className="font-display text-[34px] leading-[40px] tracking-[-0.01em] text-lk-fg break-words">{reveal}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ── Performer Pack offer (shown under the failed-prompt reply) ── */
 
 function PackOffer({ isHoudin }: { isHoudin: boolean }) {
@@ -234,6 +256,9 @@ export default function Home() {
   const [look, setLook] = useLook();
   const [hideHistory, setHideHistory] = useHideHistory();
   const [clearedBefore, setClearedBefore] = useClearedBefore();
+  const [showMode, setShowMode] = useShowMode();
+  /** The prompt that was sent, so it can be put back if sending fails. */
+  const sentPromptRef = useRef<string | null>(null);
 
   const [actualPrompt, setActualPrompt] = useState("");
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
@@ -246,6 +271,16 @@ export default function Home() {
 
   const displayPrompt = useMemo(() => maskPrompt(actualPrompt), [actualPrompt]);
   const isUnlocked = isSecretLocked(actualPrompt);
+  /* Keyboard help (autocorrect, predictive text, auto-capitalise, spellcheck)
+     must be off while the hidden secret is typed, or the keyboard "corrects"
+     the masked words on screen and corrupts the secret. It's on otherwise,
+     including for the question after ".secret.,".
+     Mobile keyboards (iOS especially) read these settings when the field is
+     focused, so in Show mode an empty composer starts with help OFF: the
+     performer is about to type a secret. Re-focusing mid-typing to apply
+     changes instantly lost keystrokes in WebKit tests, so it isn't done. */
+  const typingSecret = isTypingSecret(actualPrompt);
+  const keyboardHelp = !typingSecret && !(showMode && actualPrompt === "");
   const isHoudin = look === "houdin";
 
   const { toast } = useToast();
@@ -302,7 +337,7 @@ export default function Home() {
 
   const { mutate: submitPrompt, isPending } = useMutation({
     mutationFn: async ({ userMsg, actualText, displayText }: { userMsg: Message; actualText: string; displayText: string }) => {
-      const chatResponse = await sendMessage(actualText);
+      const chatResponse = await sendMessage(actualText, { look, showMode });
 
       const assistantMessageId = Date.now() + 1;
       const assistantMessage: Message = {
@@ -310,6 +345,8 @@ export default function Home() {
         role: "assistant",
         content: chatResponse.response,
         ...(chatResponse.offer ? { offer: true } : {}),
+        // Successful tricks (no "offer" field at all) get the big reveal.
+        ...(!("offer" in chatResponse) ? { reveal: true } : {}),
       };
       const userMessage = userMsg;
 
@@ -339,14 +376,21 @@ export default function Home() {
       }
       setPendingUserMessage(null);
       setTypingMessageId(result.assistantMessageId);
-      setActualPrompt("");
+      sentPromptRef.current = null;
     },
     onError: error => {
       setPendingUserMessage(null);
+      // Put the prompt back so it can be resent, unless something new was typed.
+      const sent = sentPromptRef.current;
+      sentPromptRef.current = null;
+      if (sent) setActualPrompt(current => (current ? current : sent));
+      // Never show raw server errors (status codes, JSON) on stage.
+      const rateLimited = error instanceof Error && error.message.startsWith("429");
       toast({
-        variant: "destructive",
-        title: "Error",
-        description: error instanceof Error ? error.message : "Something went wrong",
+        title: isHoudin ? "Houdini lost the connection" : "Something went wrong",
+        description: rateLimited
+          ? "Too many requests. Wait a minute and try again."
+          : "Your message is still in the box. Try sending it again.",
       });
     },
   });
@@ -361,6 +405,10 @@ export default function Home() {
     };
     setPendingUserMessage(userMessage);
     submitPrompt({ userMsg: userMessage, actualText: actualPrompt, displayText: displayPrompt });
+    // Clear the composer straight away, like a real chat app. This also
+    // resets the header cue (18.74 / Miracal 2.0) for the next trick.
+    sentPromptRef.current = actualPrompt;
+    setActualPrompt("");
   };
 
   /* ── Trick input ───────────────────────────────────
@@ -581,15 +629,7 @@ export default function Home() {
           className="border-t border-lk-line px-3 pt-2"
           style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}
         >
-          <button
-            type="button"
-            onClick={() => setLocation("/instructions")}
-            className="w-full h-11 flex items-center gap-2.5 px-3 rounded-xl text-lk-muted hover:bg-lk-surface hover:text-lk-fg text-[15px]"
-          >
-            <BookLock className="w-4 h-4 shrink-0" />
-            How it works
-          </button>
-          {isHoudin && <p className="text-lk-muted text-xs text-center pt-1">by mvrxlabs</p>}
+          <p className="text-lk-muted text-xs text-center py-2">{isHoudin ? "by mvrxlabs" : "Miracal can make mistakes."}</p>
         </div>
       </SheetContent>
     </Sheet>
@@ -616,9 +656,7 @@ export default function Home() {
           >
             Look
           </SheetTitle>
-          <SheetDescription className="text-[15px] leading-[21px] text-lk-muted">
-            Opens when you hold the name in the header for 2 seconds.
-          </SheetDescription>
+          <SheetDescription className="sr-only">Performer settings</SheetDescription>
         </div>
 
         <div className="flex gap-3">
@@ -627,6 +665,17 @@ export default function Home() {
         </div>
 
         <div className="flex flex-col rounded-2xl bg-lk-surface">
+          <label className="min-h-14 py-2 flex items-center justify-between gap-4 px-4 border-b border-lk-line cursor-pointer">
+            <span className="flex flex-col">
+              <span className="text-[17px]">Show mode</span>
+              <span className="text-[13px] leading-[18px] text-lk-muted">No offers. Stays in character for any question.</span>
+            </span>
+            <Switch
+              checked={showMode}
+              onCheckedChange={setShowMode}
+              className="shrink-0 data-[state=checked]:bg-lk-accent data-[state=unchecked]:bg-lk-line-strong"
+            />
+          </label>
           <label className="h-14 flex items-center justify-between px-4 border-b border-lk-line cursor-pointer">
             <span className="text-[17px]">Hide chat history</span>
             <Switch
@@ -638,9 +687,17 @@ export default function Home() {
           <button
             type="button"
             onClick={clearAllChats}
-            className="h-14 flex items-center px-4 text-[17px] font-medium text-lk-danger text-left"
+            className="h-14 flex items-center px-4 border-b border-lk-line text-[17px] font-medium text-lk-danger text-left"
           >
             Clear all chats
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocation("/instructions")}
+            className="h-14 flex items-center gap-2.5 px-4 text-[17px] text-left"
+          >
+            <BookLock className="w-[18px] h-[18px] shrink-0 text-lk-muted" />
+            How it works
           </button>
         </div>
       </SheetContent>
@@ -751,13 +808,17 @@ export default function Home() {
                       Houdini
                     </span>
                   )}
-                  <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
-                    {message.id === typingMessageId ? (
+                  {message.id === typingMessageId ? (
+                    <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
                       <TypeWriter text={message.content} onComplete={() => setTypingMessageId(null)} />
-                    ) : (
-                      message.content
-                    )}
-                  </p>
+                    </p>
+                  ) : isHoudin && message.reveal ? (
+                    <HoudinReveal content={message.content} />
+                  ) : (
+                    <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
+                      {message.content}
+                    </p>
+                  )}
                   {message.offer && message.id !== typingMessageId && <PackOffer isHoudin={isHoudin} />}
                   {!isHoudin && message.id !== typingMessageId && (
                     <div className="flex -ml-2.5">
@@ -853,10 +914,12 @@ export default function Home() {
               onPaste={handlePromptPaste}
               onCut={handlePromptCut}
               rows={1}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
+              autoComplete={keyboardHelp ? "on" : "off"}
+              autoCorrect={keyboardHelp ? "on" : "off"}
+              autoCapitalize={keyboardHelp ? "sentences" : "off"}
+              // Spellcheck stays off for any trick prompt: red squiggles under the
+              // masked words ("Master Houd") would look odd on stage.
+              spellCheck={keyboardHelp && !actualPrompt.startsWith(".")}
               enterKeyHint="send"
               className="flex-1 min-w-0 self-center bg-transparent text-lk-fg placeholder:text-lk-muted resize-none focus:outline-none py-3 text-[18px] leading-6 max-h-40 overflow-y-auto"
             />
