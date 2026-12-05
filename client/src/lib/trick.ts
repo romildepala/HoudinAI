@@ -114,6 +114,8 @@ export function isTypingSecret(text: string): boolean {
 export function splitReveal(text: string): { body: string; reveal: string } {
   const trimmed = text.trim();
   const match = trimmed.match(/^([\s\S]*[.!?…]["”’)]?)\s+([^.!?…]+[.!?…]?["”’)]?)$/);
-  if (!match || match[2].length > 90) return { body: trimmed, reveal: "" };
+  // Only a finished sentence becomes the reveal: never "It's the" from a
+  // reply that was cut off.
+  if (!match || match[2].length > 90 || !/[.!?…]["”’)]?$/.test(match[2])) return { body: trimmed, reveal: "" };
   return { body: match[1].trim(), reveal: match[2].trim() };
 }
