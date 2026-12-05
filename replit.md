@@ -63,3 +63,6 @@ The "mind reading" works through a specific prompt format:
 - `zod` / `drizzle-zod`: Schema validation
 - `wouter`: Client-side routing
 - `express-session` with `connect-pg-simple`: Session management (available but may not be active)
+## Analytics
+
+PostHog session replay and events are off unless `VITE_POSTHOG_KEY` is set (Replit Secrets, before build); `VITE_POSTHOG_HOST` overrides the default `https://eu.i.posthog.com`. Chat text, inputs and the history drawer are masked; `/instructions` is never recorded.
