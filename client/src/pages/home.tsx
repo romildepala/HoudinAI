@@ -22,6 +22,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook, useShowMode } from "@/lib/look";
+import { track } from "@/lib/analytics";
 import { diffPromptEdit, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
@@ -217,6 +218,7 @@ function PackOffer({ isHoudin }: { isHoudin: boolean }) {
   return (
     <Link
       href="/pack"
+      onClick={() => track("pack_offer_clicked")}
       className={cn(
         "mt-1 flex items-center gap-4 rounded-2xl border p-4 pr-3 no-underline transition-colors",
         isHoudin
@@ -338,6 +340,9 @@ export default function Home() {
   const { mutate: submitPrompt, isPending } = useMutation({
     mutationFn: async ({ userMsg, actualText, displayText }: { userMsg: Message; actualText: string; displayText: string }) => {
       const chatResponse = await sendMessage(actualText, { look, showMode });
+      // Analytics: outcome only, never any text.
+      if (chatResponse.offer) track("trick_failed_prompt", { look });
+      else if (!("offer" in chatResponse) && actualText.startsWith(".")) track("trick_success", { look });
 
       const assistantMessageId = Date.now() + 1;
       const assistantMessage: Message = {
@@ -542,7 +547,8 @@ export default function Home() {
     <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
       <SheetContent
         side="left"
-        className="w-[318px] max-w-[85vw] sm:max-w-[318px] p-0 bg-lk-drawer text-lk-fg border-r border-lk-line font-ui flex flex-col gap-0 [&>button:last-child]:hidden"
+        data-ph-no-capture
+        className="ph-no-capture w-[318px] max-w-[85vw] sm:max-w-[318px] p-0 bg-lk-drawer text-lk-fg border-r border-lk-line font-ui flex flex-col gap-0 [&>button:last-child]:hidden"
         style={{ paddingTop: "max(env(safe-area-inset-top), 16px)" }}
       >
         <SheetTitle className="sr-only">Chats</SheetTitle>
@@ -660,8 +666,8 @@ export default function Home() {
         </div>
 
         <div className="flex gap-3">
-          <LookCard look="miracal" selected={look === "miracal"} onSelect={() => setLook("miracal")} />
-          <LookCard look="houdin" selected={look === "houdin"} onSelect={() => setLook("houdin")} />
+          <LookCard look="miracal" selected={look === "miracal"} onSelect={() => { if (look !== "miracal") track("look_switched", { look: "miracal" }); setLook("miracal"); }} />
+          <LookCard look="houdin" selected={look === "houdin"} onSelect={() => { if (look !== "houdin") track("look_switched", { look: "houdin" }); setLook("houdin"); }} />
         </div>
 
         <div className="flex flex-col rounded-2xl bg-lk-surface">
@@ -760,7 +766,7 @@ export default function Home() {
       </header>
 
       {/* Messages */}
-      <main className="flex-1 min-h-0 overflow-y-auto">
+      <main className="ph-no-capture flex-1 min-h-0 overflow-y-auto" data-ph-no-capture>
         {!hasMessages ? (
           <div className="relative h-full flex flex-col items-center justify-center gap-4 px-8 pb-10 text-center overflow-hidden">
             {isHoudin ? (
@@ -886,7 +892,10 @@ export default function Home() {
             <div className="flex justify-center pb-3">
               <button
                 type="button"
-                onClick={startNewChat}
+                onClick={() => {
+                  track("new_volunteer");
+                  startNewChat();
+                }}
                 className="h-12 flex items-center gap-2.5 px-[22px] rounded-full border border-lk-line-strong bg-[#121016] text-[17px] font-semibold"
               >
                 <RotateCcw className="w-[18px] h-[18px] text-lk-accent-text" />
@@ -906,6 +915,7 @@ export default function Home() {
             </div>
             <textarea
               ref={textareaRef}
+              data-ph-no-capture
               placeholder={isHoudin ? "Ask Houdini anything" : "Ask anything"}
               aria-label="Message"
               value={displayPrompt}
@@ -921,7 +931,7 @@ export default function Home() {
               // masked words ("Master Houd") would look odd on stage.
               spellCheck={keyboardHelp && !actualPrompt.startsWith(".")}
               enterKeyHint="send"
-              className="flex-1 min-w-0 self-center bg-transparent text-lk-fg placeholder:text-lk-muted resize-none focus:outline-none py-3 text-[18px] leading-6 max-h-40 overflow-y-auto"
+              className="ph-no-capture flex-1 min-w-0 self-center bg-transparent text-lk-fg placeholder:text-lk-muted resize-none focus:outline-none py-3 text-[18px] leading-6 max-h-40 overflow-y-auto"
             />
             <button
               type="button"

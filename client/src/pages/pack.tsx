@@ -3,6 +3,8 @@ import { ArrowLeft, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLook } from "@/lib/look";
 import { PACK_CHECKOUT_URL, PACK_PRICE } from "@/lib/pack";
+import { useEffect } from "react";
+import { track } from "@/lib/analytics";
 
 const INCLUDED = [
   ["The method", "How Houdin.ai “reads minds”, explained in one line, plus the silent cue that tells you it's ready."],
@@ -18,6 +20,10 @@ export default function Pack() {
   const [look] = useLook();
   const isHoudin = look === "houdin";
   const canBuy = PACK_CHECKOUT_URL.length > 0;
+
+  useEffect(() => {
+    track("pack_page_viewed");
+  }, []);
 
   return (
     <div className="min-h-dvh bg-lk-bg text-lk-fg font-ui">
@@ -90,6 +96,7 @@ export default function Pack() {
           {canBuy ? (
             <a
               href={PACK_CHECKOUT_URL}
+              onClick={() => track("buy_clicked")}
               className="mt-6 inline-flex h-14 w-full max-w-sm items-center justify-center rounded-full bg-lk-accent text-lk-accent-fg text-[18px] font-semibold"
             >
               Buy now
