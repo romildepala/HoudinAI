@@ -4,6 +4,7 @@ import OpenAI from "openai";
 import { storage } from "./storage";
 import { z } from "zod";
 import { registerPackRoutes, FAILED_PROMPT_REPLY } from "./pack";
+import { generateOracleReply } from "./oracle";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import type { ChatSession, PublicChatSession } from "@shared/schema";
@@ -203,18 +204,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const userMessage = `The secret answer is: ${answer}\n\nThe question asked: ${question}`;
 
-      const completion = await openRouter.chat.completions.create({
-        model: "deepseek/deepseek-v4.1-flash-1017",
-        messages: [
+      const reply = await generateOracleReply(
+        openRouter,
+        [
           { role: "system", content: SYSTEM_PROMPTS[look] },
-          { role: "user", content: userMessage }
+          { role: "user", content: userMessage },
         ],
-        temperature: 0.7,
-        max_tokens: 200
-      });
-
-      const response = completion.choices[0]?.message?.content?.trim() || "Failed to get a response from AI.";
-      res.json({ response });
+        look,
+      );
+      // A stall line is not a trick answer: no big reveal for it (offer: false).
+      res.json(reply.ok ? { response: reply.text } : { response: reply.text, offer: false });
     } catch (error) {
       console.error("Chat error:", error);
       res.status(500).json({ message: "Houdini lost his concentration. Please try again." });
