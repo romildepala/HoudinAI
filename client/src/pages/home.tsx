@@ -273,16 +273,14 @@ export default function Home() {
 
   const displayPrompt = useMemo(() => maskPrompt(actualPrompt), [actualPrompt]);
   const isUnlocked = isSecretLocked(actualPrompt);
-  /* Keyboard help (autocorrect, predictive text, auto-capitalise, spellcheck)
-     must be off while the hidden secret is typed, or the keyboard "corrects"
-     the masked words on screen and corrupts the secret. It's on otherwise,
-     including for the question after ".secret.,".
-     Mobile keyboards (iOS especially) read these settings when the field is
-     focused, so in Show mode an empty composer starts with help OFF: the
-     performer is about to type a secret. Re-focusing mid-typing to apply
-     changes instantly lost keystrokes in WebKit tests, so it isn't done. */
+  /* Keyboard help (autocorrect, predictive text, auto-capitalise). Keys
+     that edit the hidden secret are handled by the app (see handleKeyDown),
+     so the keyboard can never "correct" the masked words; everything else is
+     typed natively and gets normal autocorrect. The attributes are also
+     switched off while the secret is typed, as a second guard for keyboards
+     that apply them live. Tested with the real iOS keyboard in the simulator. */
   const typingSecret = isTypingSecret(actualPrompt);
-  const keyboardHelp = !typingSecret && !(showMode && actualPrompt === "");
+  const keyboardHelp = !typingSecret;
   const isHoudin = look === "houdin";
 
   const { toast } = useToast();
