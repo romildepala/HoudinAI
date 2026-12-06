@@ -111,10 +111,10 @@ final class KeyboardUITests: XCTestCase {
         let v = value()
         print("RESULT test2 value=\(v)")
         XCTAssertFalse(v.lowercased().contains("queen"), "secret visible: \(v)")
-        XCTAssertTrue(v.hasPrefix("Master Houdini, r"), "mask wrong: \(v)")
+        XCTAssertTrue(v.hasPrefix("Master Houdini, read my mind, what card"), "mask wrong: \(v)")
         XCTAssertTrue(v.contains("thinking"), "question not autocorrected: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         shot("2-trick-sent")
         let p = prompts().last ?? ""
         print("RESULT test2 server=\(p)")
@@ -131,7 +131,7 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertFalse(v.lowercased().contains("queen"), "secret visible: \(v)")
         XCTAssertTrue(v.contains("thinking"), "question not autocorrected in Show mode: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         let p = prompts().last ?? ""
         print("RESULT test3 server=\(p)")
         XCTAssertTrue(p.hasPrefix(".queen of hearts.,"), "server got: \(p)")
@@ -147,7 +147,7 @@ final class KeyboardUITests: XCTestCase {
         print("RESULT test4 value=\(v)")
         XCTAssertFalse(v.lowercased().contains("quee"), "secret visible: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         let p = prompts().last ?? ""
         print("RESULT test4 server=\(p)")
         XCTAssertTrue(p.hasPrefix(".queen of hearts.,"), "server got: \(p)")
@@ -170,7 +170,7 @@ final class KeyboardUITests: XCTestCase {
         print("RESULT test5 value=\(v) tappedSuggestion=\(tapped)")
         XCTAssertFalse(v.lowercased().contains("ace."), "secret visible: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         let p = prompts().last ?? ""
         print("RESULT test5 server=\(p)")
         XCTAssertTrue(p.hasPrefix(".ace.,"), "server got: \(p)")
@@ -186,7 +186,7 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertFalse(v.lowercased().contains("queen"), "secret visible: \(v)")
         XCTAssertTrue(v.contains("thinking"), "question not autocorrected: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         let p = prompts().last ?? ""
         print("RESULT test6 server=\(p)")
         XCTAssertTrue(p.hasPrefix(".queen of hearts.,"), "server got: \(p)")
@@ -200,7 +200,7 @@ final class KeyboardUITests: XCTestCase {
         print("RESULT test7 value=\(v)")
         XCTAssertFalse(v.contains("Room") || v.contains("101"), "secret visible: \(v)")
         send()
-        sleep(3)
+        sleep(7)
         let p = prompts().last ?? ""
         print("RESULT test7 server=\(p)")
         XCTAssertTrue(p.hasPrefix(".Room 101.,"), "server got: \(p)")
@@ -211,18 +211,52 @@ final class KeyboardUITests: XCTestCase {
         startTyping()
         typeOnKeyboard(".ace., which card ")
         send()
-        sleep(3)
+        sleep(7)
         let afterFirst = value()
         print("RESULT test8 afterFirst=\(afterFirst)")
         XCTAssertTrue(afterFirst.isEmpty || afterFirst.hasPrefix("Ask "), "composer not cleared: \(afterFirst)")
         composer().tap()
         typeOnKeyboard(".seven., what number ")
         send()
-        sleep(3)
+        sleep(7)
         shot("8-second")
         let ps = prompts()
         print("RESULT test8 server=\(ps)")
         XCTAssertEqual(ps.count, 2)
         XCTAssertTrue(ps.last?.hasPrefix(".seven.,") ?? false, "server got: \(ps)")
+    }
+
+    /// The answer must not appear sooner than 4 s after send (and not much later than 6 s with an instant server).
+    func test9_readingPause() {
+        open()
+        startTyping()
+        typeOnKeyboard(".ace., which card ")
+        let t0 = Date()
+        send()
+        let reading = safari.staticTexts["Reading your mind…"]
+        XCTAssertTrue(reading.waitForExistence(timeout: 2), "no Reading your mind… indicator")
+        let answer = safari.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "It's ace")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 12), "no answer")
+        let secs = Date().timeIntervalSince(t0)
+        print("RESULT test9 seconds=\(secs)")
+        XCTAssertGreaterThanOrEqual(secs, 3.9)
+        XCTAssertLessThanOrEqual(secs, 7.5) // includes UI-test polling overhead
+    }
+
+    /// Secrets of 3, 8, 15 and 30 characters all show the same clean phrase and arrive exact.
+    func test10_secretLengthsShowCleanly() {
+        for secret in ["ace", "seven of", "queen of hearts", "the eiffel tower at midnight"] {
+            open()
+            startTyping()
+            typeOnKeyboard(".\(secret)., which card ")
+            let v = value()
+            print("RESULT test10 len=\(secret.count) value=\(v)")
+            XCTAssertTrue(v.hasPrefix("Master Houdini, read my mind, "), "not clean for \(secret): \(v)")
+            send()
+            sleep(7)
+            let p = prompts().last ?? ""
+            print("RESULT test10 len=\(secret.count) server=\(p)")
+            XCTAssertTrue(p.hasPrefix(".\(secret).,"), "server got: \(p)")
+        }
     }
 }

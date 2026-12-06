@@ -23,7 +23,7 @@ import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook, useShowMode } from "@/lib/look";
 import { track } from "@/lib/analytics";
-import { diffPromptEdit, editTouchesMask, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
+import { actualToDisplay, diffPromptEdit, displayToActual, editTouchesMask, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
   id: number;
@@ -337,7 +337,14 @@ export default function Home() {
 
   const { mutate: submitPrompt, isPending } = useMutation({
     mutationFn: async ({ userMsg, actualText, displayText }: { userMsg: Message; actualText: string; displayText: string }) => {
+      // Never answer instantly: keep "Reading your mind…" (or Miracal's
+      // "Thinking") on screen for a natural 4–6 s, measured from send. If the
+      // AI takes longer than that, there's no extra wait.
+      const minimumPause = 4000 + Math.random() * 2000;
+      const sentAt = Date.now();
       const chatResponse = await sendMessage(actualText, { look, showMode });
+      const waited = Date.now() - sentAt;
+      if (waited < minimumPause) await new Promise(resolve => setTimeout(resolve, minimumPause - waited));
       // Analytics: outcome only, never any text.
       if (chatResponse.offer) track("trick_failed_prompt", { look });
       else if (!("offer" in chatResponse) && actualText.startsWith(".")) track("trick_success", { look });
@@ -433,9 +440,11 @@ export default function Home() {
     if (e.nativeEvent.isComposing) return;
 
     const textarea = e.currentTarget;
-    const selStart = textarea.selectionStart;
-    const selEnd = textarea.selectionEnd;
-    const hasSelection = selStart !== selEnd;
+    // Positions in the real prompt (the shown text can be a different length
+    // once the secret is closed).
+    const selStart = displayToActual(actualPrompt, textarea.selectionStart);
+    const selEnd = displayToActual(actualPrompt, textarea.selectionEnd);
+    const hasSelection = textarea.selectionStart !== textarea.selectionEnd;
 
     if (e.key === "Enter") {
       e.preventDefault();
@@ -487,7 +496,11 @@ export default function Home() {
   const handlePromptPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
     const textarea = e.currentTarget;
-    replacePromptSelection(textarea.selectionStart, textarea.selectionEnd, e.clipboardData.getData("text"));
+    replacePromptSelection(
+      displayToActual(actualPrompt, textarea.selectionStart),
+      displayToActual(actualPrompt, textarea.selectionEnd),
+      e.clipboardData.getData("text"),
+    );
   };
 
   const handlePromptCut = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -495,7 +508,11 @@ export default function Home() {
     if (textarea.selectionStart === textarea.selectionEnd) return;
 
     e.preventDefault();
-    replacePromptSelection(textarea.selectionStart, textarea.selectionEnd, "");
+    replacePromptSelection(
+      displayToActual(actualPrompt, textarea.selectionStart),
+      displayToActual(actualPrompt, textarea.selectionEnd),
+      "",
+    );
   };
 
   const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -510,7 +527,11 @@ export default function Home() {
       return;
     }
 
-    replacePromptSelection(edit.start, edit.end, edit.inserted);
+    replacePromptSelection(
+      displayToActual(actualPrompt, edit.start),
+      displayToActual(actualPrompt, edit.end),
+      edit.inserted,
+    );
   };
 
   useLayoutEffect(() => {
@@ -518,7 +539,7 @@ export default function Home() {
     if (!textarea) return;
 
     if (cursorPositionRef.current !== null) {
-      const pos = cursorPositionRef.current;
+      const pos = actualToDisplay(actualPrompt, cursorPositionRef.current);
       textarea.setSelectionRange(pos, pos);
       cursorPositionRef.current = null;
     }
