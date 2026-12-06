@@ -23,7 +23,7 @@ import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook, useShowMode } from "@/lib/look";
 import { track } from "@/lib/analytics";
-import { diffPromptEdit, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
+import { diffPromptEdit, editTouchesMask, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
   id: number;
@@ -448,6 +448,16 @@ export default function Home() {
       }
       return;
     }
+
+    // Outside the hidden secret, let the phone type natively so its own
+    // autocorrect, predictive text and auto-capitalise work. The input event
+    // (handlePromptChange) then mirrors the change into the real prompt.
+    // Only keys that would change the masked part are handled by hand.
+    const touchesMask =
+      e.key === "Backspace"
+        ? editTouchesMask(actualPrompt, hasSelection ? selStart : Math.max(0, selStart - 1), selEnd)
+        : editTouchesMask(actualPrompt, selStart, selEnd);
+    if (!touchesMask) return;
 
     if (e.key === "Backspace") {
       e.preventDefault();
