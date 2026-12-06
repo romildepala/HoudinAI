@@ -109,7 +109,7 @@ async function lastReply(page, timeout = 20000) {
   await C.page.getByRole("button", { name: "Send answer" }).click();
   const reply1 = await lastReply(P.page);
   ok("answer revealed on the phone (AI dressed)", /It's Queen of Hearts\./.test(reply1), reply1.split("\n").slice(-1)[0]);
-  ok("reveal shown big in serif", (await P.page.locator("main .font-display").last().innerText().catch(() => "")) === "It's Queen of Hearts.");
+  ok("answer shown as normal reply text (no big reveal line)", (await P.page.locator("main .font-display").count()) === 0);
   await P.page.screenshot({ path: `${SHOTS}/phone-reveal.png` });
 
   /* 4. Trick still has priority in remote mode */

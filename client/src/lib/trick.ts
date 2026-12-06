@@ -117,18 +117,6 @@ export function isTypingSecret(text: string): boolean {
   return text.startsWith(".") && !/^\.[^.]*\.\s*,/.test(text);
 }
 
-/**
- * Split a reply into its body and the final sentence, which is the reveal
- * (the AI is asked to end with a plain statement of the answer).
- */
-export function splitReveal(text: string): { body: string; reveal: string } {
-  const trimmed = text.trim();
-  const match = trimmed.match(/^([\s\S]*[.!?…]["”’)]?)\s+([^.!?…]+[.!?…]?["”’)]?)$/);
-  // Only a finished sentence becomes the reveal: never "It's the" from a
-  // reply that was cut off.
-  if (!match || match[2].length > 90 || !/[.!?…]["”’)]?$/.test(match[2])) return { body: trimmed, reveal: "" };
-  return { body: match[1].trim(), reveal: match[2].trim() };
-}
 
 /**
  * Does an edit of the real prompt from `start` to `end` touch the hidden

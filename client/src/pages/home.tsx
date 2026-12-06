@@ -23,14 +23,13 @@ import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { type Look, LOOKS, useClearedBefore, useHideHistory, useLook, useShowMode } from "@/lib/look";
 import { track } from "@/lib/analytics";
-import { actualToDisplay, diffPromptEdit, displayToActual, editTouchesMask, isSecretLocked, isTypingSecret, maskPrompt, splitReveal, stripMaskPhrase } from "@/lib/trick";
+import { actualToDisplay, diffPromptEdit, displayToActual, editTouchesMask, isSecretLocked, isTypingSecret, maskPrompt, stripMaskPhrase } from "@/lib/trick";
 
 interface Message {
   id: number;
   role: "user" | "assistant";
   content: string;
   offer?: boolean;
-  reveal?: boolean;
 }
 
 interface ChatSession {
@@ -191,27 +190,6 @@ function LookCard({
   );
 }
 
-/* ── The reveal (Houdin.ai look): the last sentence, big, in the serif ── */
-
-function HoudinReveal({ content }: { content: string }) {
-  const { body, reveal } = splitReveal(content);
-  return (
-    <>
-      {body && (
-        <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">{body}</p>
-      )}
-      {reveal && (
-        <div
-          className="mt-2 py-4 pl-5 pr-2 border-l-2 border-lk-accent"
-          style={{ backgroundImage: "linear-gradient(90deg, rgba(123,75,224,0.16) 0%, rgba(123,75,224,0) 85%)" }}
-        >
-          <p className="font-display text-[34px] leading-[40px] tracking-[-0.01em] text-lk-fg break-words">{reveal}</p>
-        </div>
-      )}
-    </>
-  );
-}
-
 /* ── Performer Pack offer (shown under the failed-prompt reply) ── */
 
 function PackOffer({ isHoudin }: { isHoudin: boolean }) {
@@ -355,8 +333,6 @@ export default function Home() {
         role: "assistant",
         content: chatResponse.response,
         ...(chatResponse.offer ? { offer: true } : {}),
-        // Successful tricks (no "offer" field at all) get the big reveal.
-        ...(!("offer" in chatResponse) ? { reveal: true } : {}),
       };
       const userMessage = userMsg;
 
@@ -889,8 +865,6 @@ export default function Home() {
                     <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
                       <TypeWriter text={message.content} onComplete={() => setTypingMessageId(null)} />
                     </p>
-                  ) : isHoudin && message.reveal ? (
-                    <HoudinReveal content={message.content} />
                   ) : (
                     <p className="text-[19px] leading-[29px] whitespace-pre-wrap break-words text-lk-fg-soft">
                       {message.content}
