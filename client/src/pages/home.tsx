@@ -405,19 +405,21 @@ export default function Home() {
     },
   });
 
-  const handleSubmit = () => {
-    if (!actualPrompt.trim() || isPending) return;
+  /** Send a prompt. `text` lets a keyboard event send the prompt it just produced. */
+  const handleSubmit = (text: string = actualPrompt) => {
+    if (!text.trim() || isPending) return;
+    const shown = maskPrompt(text);
 
     const userMessage: Message = {
       id: Date.now(),
       role: "user",
-      content: displayPrompt,
+      content: shown,
     };
     setPendingUserMessage(userMessage);
-    submitPrompt({ userMsg: userMessage, actualText: actualPrompt, displayText: displayPrompt });
+    submitPrompt({ userMsg: userMessage, actualText: text, displayText: shown });
     // Clear the composer straight away, like a real chat app. This also
     // resets the header cue (18.74 / Miracal 2.0) for the next trick.
-    sentPromptRef.current = actualPrompt;
+    sentPromptRef.current = text;
     setActualPrompt("");
   };
 
@@ -427,6 +429,20 @@ export default function Home() {
      from it. Desktop keys are handled on keydown; everything else (Android
      and predictive keyboards, autocorrect, dictation, drag-and-drop) arrives
      as an input event and is recovered by diffing the textarea value. */
+
+  /**
+   * The real prompt, including any change the browser made to the box that
+   * hasn't reached our state yet (some keyboards and automation insert text
+   * without an input event). Used right before sending.
+   */
+  const promptFromBox = (textarea: HTMLTextAreaElement | null): string => {
+    if (!textarea || textarea.value === displayPrompt) return actualPrompt;
+    const edit = diffPromptEdit(displayPrompt, textarea.value, textarea.selectionEnd);
+    if (!edit) return actualPrompt;
+    const start = displayToActual(actualPrompt, edit.start);
+    const end = displayToActual(actualPrompt, edit.end);
+    return actualPrompt.slice(0, start) + edit.inserted.replace(/\n$/, "") + actualPrompt.slice(end);
+  };
 
   const replacePromptSelection = (start: number, end: number, insertedText: string) => {
     const nextPrompt = actualPrompt.slice(0, start) + insertedText + actualPrompt.slice(end);
@@ -450,8 +466,9 @@ export default function Home() {
       e.preventDefault();
       if (e.shiftKey) {
         if (!isPending) replacePromptSelection(selStart, selEnd, "\n");
-      } else if (actualPrompt.trim() && !isPending) {
-        handleSubmit();
+      } else if (!isPending) {
+        const text = promptFromBox(textarea);
+        if (text.trim()) handleSubmit(text);
       }
       return;
     }
@@ -520,10 +537,16 @@ export default function Home() {
     const edit = diffPromptEdit(displayPrompt, textarea.value, textarea.selectionEnd);
     if (!edit) return;
 
-    // A typed line break from a mobile keyboard's return key submits, like Enter on desktop.
-    if (edit.inserted === "\n" && edit.start === edit.end) {
-      textarea.value = displayPrompt;
-      if (actualPrompt.trim() && !isPending) handleSubmit();
+    // The phone keyboard's return/send key arrives as a line break, sometimes
+    // together with an autocorrection or suggestion in the same edit. Apply
+    // the rest of the edit, then send, like Enter on desktop.
+    if (edit.inserted.endsWith("\n")) {
+      const start = displayToActual(actualPrompt, edit.start);
+      const end = displayToActual(actualPrompt, edit.end);
+      const next = actualPrompt.slice(0, start) + edit.inserted.slice(0, -1) + actualPrompt.slice(end);
+      textarea.value = maskPrompt(next);
+      if (next.trim() && !isPending) handleSubmit(next);
+      else setActualPrompt(next);
       return;
     }
 
@@ -533,6 +556,25 @@ export default function Home() {
       edit.inserted,
     );
   };
+
+  /* Phone keyboards can send their return/send key as a "line break" input
+     with no usable keydown. Catch it before it reaches the box and send. */
+  const submitRef = useRef(handleSubmit);
+  submitRef.current = handleSubmit;
+  const promptFromBoxRef = useRef(promptFromBox);
+  promptFromBoxRef.current = promptFromBox;
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const onBeforeInput = (e: InputEvent) => {
+      if ((e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") && !e.isComposing) {
+        e.preventDefault();
+        submitRef.current(promptFromBoxRef.current(textarea));
+      }
+    };
+    textarea.addEventListener("beforeinput", onBeforeInput);
+    return () => textarea.removeEventListener("beforeinput", onBeforeInput);
+  }, []);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -964,7 +1006,7 @@ export default function Home() {
             />
             <button
               type="button"
-              onClick={handleSubmit}
+              onClick={() => handleSubmit(promptFromBox(textareaRef.current))}
               disabled={!isPending && !actualPrompt.trim()}
               aria-label={isPending ? "Waiting for reply" : "Send message"}
               className="w-12 h-12 shrink-0 rounded-full bg-lk-accent text-lk-accent-fg flex items-center justify-center disabled:opacity-40 transition-opacity"

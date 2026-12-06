@@ -40,7 +40,7 @@ const MASKED = [
   "[data-ph-no-capture]",
 ].join(", ");
 
-const PRIVATE_PATHS = [/^\/instructions/, /^\/pack\/access\//];
+const PRIVATE_PATHS = [/^\/instructions/, /^\/pack\/access\//, /^\/control/, /^\/s\//];
 const isPrivatePath = (path: string) => PRIVATE_PATHS.some(re => re.test(path));
 
 export type AnalyticsEvent =
@@ -58,6 +58,8 @@ let loading: Promise<PostHog | null> | null = null;
 function load(): Promise<PostHog | null> {
   if (!KEY || typeof window === "undefined") return Promise.resolve(null);
   if (loading) return loading;
+  // Never even start PostHog on private pages (/control, show links, …).
+  if (isPrivatePath(window.location.pathname)) return Promise.resolve(null);
   loading = import("posthog-js").then(({ default: posthog }) => {
     posthog.init(KEY, {
       api_host: HOST,
