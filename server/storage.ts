@@ -68,4 +68,33 @@ export class DatabaseStorage implements IStorage {
   }
 }
 
-export const storage = new DatabaseStorage();
+/** In-memory chats for local runs and tests (HOUDINAI_MEMORY_STORAGE=1). */
+export class MemStorage implements IStorage {
+  private sessions: ChatSession[] = [];
+  private nextId = 1;
+  async getUser(): Promise<User | undefined> { return undefined; }
+  async getUserByUsername(): Promise<User | undefined> { return undefined; }
+  async createUser(): Promise<User> { throw new Error("not supported"); }
+  async getChatSessionsForOwner(ownerKeyHash: string) {
+    return this.sessions.filter(s => s.ownerKeyHash === ownerKeyHash).sort((a, b) => +b.updatedAt - +a.updatedAt);
+  }
+  async createChatSession(insert: InsertChatSession, ownerKeyHash: string) {
+    const now = new Date();
+    const session: ChatSession = { id: this.nextId++, title: insert.title, messages: (insert.messages || []) as ChatMessage[], ownerKeyHash, createdAt: now, updatedAt: now };
+    this.sessions.push(session);
+    return session;
+  }
+  async updateChatSession(id: number, ownerKeyHash: string, messages: ChatMessage[], title?: string) {
+    const s = this.sessions.find(x => x.id === id && x.ownerKeyHash === ownerKeyHash);
+    if (!s) return undefined;
+    s.messages = messages; s.updatedAt = new Date(); if (title) s.title = title;
+    return s;
+  }
+  async deleteChatSession(id: number, ownerKeyHash: string) {
+    const before = this.sessions.length;
+    this.sessions = this.sessions.filter(x => !(x.id === id && x.ownerKeyHash === ownerKeyHash));
+    return this.sessions.length < before;
+  }
+}
+
+export const storage: IStorage = process.env.HOUDINAI_MEMORY_STORAGE === "1" ? new MemStorage() : new DatabaseStorage();

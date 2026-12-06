@@ -4,7 +4,8 @@ import OpenAI from "openai";
 import { storage } from "./storage";
 import { z } from "zod";
 import { registerPackRoutes, FAILED_PROMPT_REPLY } from "./pack";
-import { generateOracleReply } from "./oracle";
+import { generateOracleReply, STALL_REPLIES } from "./oracle";
+import { handleRemoteChat, registerRemoteRoutes } from "./remote";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import type { ChatSession, PublicChatSession } from "@shared/schema";
@@ -13,7 +14,7 @@ const openRouterApiKey = process.env.OPENROUTER_API_KEY;
 const openRouter = openRouterApiKey
   ? new OpenAI({
       apiKey: openRouterApiKey,
-      baseURL: "https://openrouter.ai/api/v1"
+      baseURL: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1"
     })
   : null;
 
@@ -187,6 +188,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { answer, question } = extractAnswerAndQuestion(prompt);
 
       if (!answer || !question) {
+        // Not a `.secret.` trick: maybe the performer is answering from
+        // another device (remote mode), or this message switches it on/off.
+        const remote = await handleRemoteChat(prompt, ownerHash(req));
+        if (remote.kind === "answer") {
+          if (!openRouter) {
+            return res.status(503).json({ message: "OpenRouter is not configured. Add the OPENROUTER_API_KEY secret to enable chat." });
+          }
+          const reply = await generateOracleReply(
+            openRouter,
+            [
+              { role: "system", content: SYSTEM_PROMPTS[look] },
+              { role: "user", content: `The secret answer is: ${remote.answer}\n\nThe question asked: ${prompt.trim()}` },
+            ],
+            look,
+          );
+          return res.json(reply.ok ? { response: reply.text } : { response: reply.text, offer: false });
+        }
+        if (remote.kind === "timeout") {
+          return res.json({ response: STALL_REPLIES[look], offer: false });
+        }
+
         // Show mode: never break the illusion. No offer, no "incantation"
         // line: a believable reply in the current look's voice instead.
         if (showMode) {
@@ -232,6 +254,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   registerPackRoutes(app);
+  registerRemoteRoutes(app);
 
   const httpServer = createServer(app);
   return httpServer;
