@@ -111,7 +111,7 @@ final class KeyboardUITests: XCTestCase {
         let v = value()
         print("RESULT test2 value=\(v)")
         XCTAssertFalse(v.lowercased().contains("queen"), "secret visible: \(v)")
-        XCTAssertTrue(v.hasPrefix("Master Houdini, read my mind, what card"), "mask wrong: \(v)")
+        XCTAssertTrue(v.hasPrefix("Master Houdini, r, what card"), "mask wrong: \(v)")
         XCTAssertTrue(v.contains("thinking"), "question not autocorrected: \(v)")
         send()
         sleep(7)
@@ -243,15 +243,18 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertLessThanOrEqual(secs, 7.5) // includes UI-test polling overhead
     }
 
-    /// Secrets of 3, 8, 15 and 30 characters all show the same clean phrase and arrive exact.
-    func test10_secretLengthsShowCleanly() {
+    /// Secrets of 3, 8, 15 and 28 characters: one masked character per keystroke, and they arrive exact.
+    func test10_secretLengthsMaskPerKeystroke() {
         for secret in ["ace", "seven of", "queen of hearts", "the eiffel tower at midnight"] {
             open()
             startTyping()
             typeOnKeyboard(".\(secret)., which card ")
             let v = value()
             print("RESULT test10 len=\(secret.count) value=\(v)")
-            XCTAssertTrue(v.hasPrefix("Master Houdini, read my mind, "), "not clean for \(secret): \(v)")
+            let phrase = Array("Master Houdini, read my mind...")
+            let n = secret.count + 2
+            let masked = String((0..<n).map { $0 < phrase.count ? phrase[$0] : "." })
+            XCTAssertTrue(v.hasPrefix(masked + ", which card"), "mask wrong for \(secret): \(v)")
             send()
             sleep(7)
             let p = prompts().last ?? ""
