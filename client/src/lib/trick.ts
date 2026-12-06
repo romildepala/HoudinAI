@@ -2,67 +2,47 @@
  * The trick's input masking.
  *
  * The performer types `.secret., question`. While the secret is being typed
- * (no closing period yet) the composer shows the matching characters of
- * MASK_PHRASE instead, letter for letter. Once the closing period is typed,
- * the whole hidden part is shown as the clean phrase "Master Houdini, read my
- * mind" whatever the secret's length, so a short secret never leaves a stray
- * fragment ("Master Houdini, r, …") or an empty ", ," on screen. Everything
- * after the closing period is shown as typed.
+ * (from the opening period up to and including the closing period) the
+ * composer shows the matching characters of MASK_PHRASE instead, one
+ * character per keystroke, so it looks like normal typing and the audience
+ * only ever sees "Master Houdini, read my mind...". Everything after the
+ * closing period is shown as typed.
  *
- * Because the shown phrase and the real secret can differ in length once the
- * secret is closed, positions are converted with displayToActual /
- * actualToDisplay.
+ * The display string always has exactly the same length as the real string,
+ * so a cursor position or selection in one maps 1:1 onto the other.
  */
 export const MASK_PHRASE = "Master Houdini, read my mind...";
-
-/** What the hidden part reads as once the secret is complete. */
-export const CLOSED_MASK = "Master Houdini, read my mind";
 
 /** Character used to keep masking once a secret runs past the end of MASK_PHRASE. */
 const MASK_OVERFLOW_CHAR = ".";
 
-interface MaskLayout {
-  display: string;
-  /** Index of the closing "." in the real text, or -1 while the secret is open / not a trick. */
-  closing: number;
-}
-
-function layout(text: string): MaskLayout {
-  if (!text.startsWith(".")) return { display: text, closing: -1 };
-  const closing = text.indexOf(".", 1);
-  if (closing === -1) {
-    let display = "";
-    for (let i = 0; i < text.length; i++) {
-      display += i < MASK_PHRASE.length ? MASK_PHRASE[i] : MASK_OVERFLOW_CHAR;
-    }
-    return { display, closing: -1 };
-  }
-  return { display: CLOSED_MASK + text.slice(closing + 1), closing };
-}
-
 export function maskPrompt(text: string): string {
-  return layout(text).display;
+  if (!text.startsWith(".")) return text;
+
+  const closingPeriodIndex = text.indexOf(".", 1);
+  let result = "";
+
+  for (let i = 0; i < text.length; i++) {
+    const isSecret = closingPeriodIndex === -1 || i <= closingPeriodIndex;
+    if (isSecret) {
+      // A secret longer than the phrase is padded with dots so its tail never leaks.
+      result += i < MASK_PHRASE.length ? MASK_PHRASE[i] : MASK_OVERFLOW_CHAR;
+    } else {
+      result += text[i];
+    }
+  }
+
+  return result;
 }
 
-/**
- * Map a caret / selection position in the shown text to the real text.
- * Inside the clean phrase, edits land at the end of the secret (just before
- * its closing "."), and the position right after the phrase is right after
- * the closing ".".
- */
-export function displayToActual(text: string, pos: number): number {
-  const { closing } = layout(text);
-  if (closing === -1) return pos;
-  if (pos >= CLOSED_MASK.length) return pos - CLOSED_MASK.length + closing + 1;
-  return Math.min(pos, closing);
+/** Shown and real text are the same length, so positions map 1:1. */
+export function displayToActual(_text: string, pos: number): number {
+  return pos;
 }
 
-/** Map a position in the real text to the shown text. */
-export function actualToDisplay(text: string, pos: number): number {
-  const { closing } = layout(text);
-  if (closing === -1) return pos;
-  if (pos > closing) return pos - (closing + 1) + CLOSED_MASK.length;
-  return Math.min(pos, CLOSED_MASK.length);
+/** Shown and real text are the same length, so positions map 1:1. */
+export function actualToDisplay(_text: string, pos: number): number {
+  return pos;
 }
 
 /** Two periods typed means the secret is locked in (used for the performer's header cue). */
