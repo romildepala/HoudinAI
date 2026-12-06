@@ -1,7 +1,8 @@
 /**
  * PostHog product analytics + session replay, privacy-first.
  *
- * Off unless VITE_POSTHOG_KEY is set at build time: with no key the PostHog
+ * On for the live houdin.ai domains (built-in public project token) or when
+ * VITE_POSTHOG_KEY is set. Anywhere else (local dev, tests) the PostHog
  * library is never downloaded or run. Host: VITE_POSTHOG_HOST (default EU).
  *
  * This is a magic trick, so replays and events must never reveal the secret
@@ -16,7 +17,17 @@
  */
 import type { PostHog } from "posthog-js";
 
-const KEY = import.meta.env.VITE_POSTHOG_KEY as string | undefined;
+/**
+ * The houdin.ai PostHog project token (EU). It is a public, write-only key:
+ * it ships in every visitor's browser and can only send events, never read
+ * them. It is used only on the live houdin.ai domains, so local builds and
+ * tests send nothing. VITE_POSTHOG_KEY overrides it (e.g. for staging).
+ */
+const HOUDINAI_PROJECT_TOKEN = "phc_siAiFmjhKy5wJN9WjH8uMbsFu42ZbhmuVcqjasyQwHrb"; // gitleaks:allow (public, write-only project token)
+const LIVE_HOSTS = new Set(["houdin.ai", "www.houdin.ai"]);
+const KEY =
+  (import.meta.env.VITE_POSTHOG_KEY as string | undefined) ||
+  (typeof window !== "undefined" && LIVE_HOSTS.has(window.location.hostname) ? HOUDINAI_PROJECT_TOKEN : undefined);
 const HOST = (import.meta.env.VITE_POSTHOG_HOST as string | undefined) || "https://eu.i.posthog.com";
 
 /** Selectors whose text is always masked in replays. */
