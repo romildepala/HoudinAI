@@ -14,3 +14,4 @@ test-results
 playwright-report
 # Paid Performer Pack content: never commit while the repo is public
 server/pack/
+tests/ios/*.xcodeproj

@@ -119,3 +119,17 @@ export function splitReveal(text: string): { body: string; reveal: string } {
   if (!match || match[2].length > 90 || !/[.!?…]["”’)]?$/.test(match[2])) return { body: trimmed, reveal: "" };
   return { body: match[1].trim(), reveal: match[2].trim() };
 }
+
+/**
+ * Does an edit of the real prompt from `start` to `end` touch the hidden
+ * (masked) part? The masked part runs from the opening "." to the closing
+ * "."; with no closing "." yet, everything typed is still masked.
+ * Edits outside it can be left to the phone's own keyboard, so native
+ * autocorrect and predictive text work for normal messages and the question.
+ */
+export function editTouchesMask(text: string, start: number, end: number = start): boolean {
+  if (!text.startsWith(".")) return false;
+  const closing = text.indexOf(".", 1);
+  if (closing === -1) return true;
+  return start <= closing || end <= closing;
+}
